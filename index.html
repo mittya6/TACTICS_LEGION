@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EMBLEM OF PHASER - 序章：辺境の戦い</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      background: radial-gradient(circle at center, #1b2436 0%, #0b0f17 100%);
+      color: #f0f4f8;
+      font-family: "Hiragino Kaku Gothic ProN", "Meiryo", "Noto Sans JP", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    #header-bar {
+      width: 1088px;
+      max-width: 98vw;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 14px;
+      background: linear-gradient(90deg, rgba(20,30,48,0.95), rgba(36,59,85,0.95));
+      border: 1px solid #4a6994;
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);
+    }
+    .title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .title-group h1 {
+      font-size: 18px;
+      letter-spacing: 1px;
+      color: #ffd166;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+    }
+    .title-group span {
+      font-size: 13px;
+      color: #a8c0e0;
+    }
+    .controls-hint {
+      font-size: 12px;
+      color: #cbd5e1;
+      display: flex;
+      gap: 14px;
+    }
+    .controls-hint b {
+      color: #ffd166;
+    }
+    #game-container {
+      border: 2px solid #4a6994;
+      border-radius: 0 0 8px 8px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+      background: #0f172a;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="header-bar">
+    <div class="title-group">
+      <h1>⚔️ EMBLEM OF PHASER</h1>
+      <span>序章：辺境の王城奪還（全1面）</span>
+    </div>
+    <div class="controls-hint">
+      <span><b>左クリック</b>: 選択・移動・決定</span>
+      <span><b>右クリック / ESC</b>: キャンセル</span>
+      <span><b>勝利条件</b>: 敵将ガルド撃破＆城門の制圧（または敵全滅）</span>
+    </div>
+  </div>
+  <div id="game-container"></div>
+
+  <script src="src/sound.js"></script>
+  <script src="src/data.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>
+

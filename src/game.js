@@ -1,0 +1,2055 @@
+// ============================================================================
+// EMBLEM OF PHASER - Main Phaser 3 Tactical SRPG Scene
+// ============================================================================
+
+class SRPGScene extends Phaser.Scene {
+  constructor() {
+    super({ key: 'SRPGScene' });
+  }
+
+  preload() {
+    this.generateTerrainTextures();
+
+    // Load character spritesheets (32x32 per frame, 3 cols x 4 rows)
+    Object.entries(CHARACTER_SPRITESHEETS).forEach(([key, sheet]) => {
+      this.load.spritesheet(key, sheet.path, {
+        frameWidth: sheet.frameWidth,
+        frameHeight: sheet.frameHeight
+      });
+    });
+  }
+
+  create() {
+    // Prevent browser context menu on right-click
+    this.input.mouse.disableContextMenu();
+
+    // Register 4-direction animations for all character spritesheets
+    this.createCharacterAnimations();
+
+    // Game State
+    this.turn = 1;
+    this.phase = 'player'; // 'player' | 'enemy'
+    this.state = 'IDLE';   // 'IDLE' | 'UNIT_SELECTED' | 'ACTION_MENU' | 'SELECT_TARGET' | 'BATTLE_FORECAST' | 'ANIMATING' | 'ENEMY_PHASE' | 'GAME_OVER'
+    this.showDangerZone = false;
+    this.inspectedEnemy = null;
+    this.selectedUnit = null;
+    this.originalPos = null;
+    this.bossQuoteShown = false;
+
+    // Layers
+    this.mapLayer = this.add.container(0, 0);
+    this.highlightLayer = this.add.container(0, 0);
+    this.dangerLayer = this.add.container(0, 0);
+    this.pathLayer = this.add.container(0, 0);
+    this.unitLayer = this.add.container(0, 0);
+    this.effectLayer = this.add.container(0, 0);
+    this.uiLayer = this.add.container(0, 0);
+    this.modalLayer = this.add.container(0, 0);
+
+    // Build Map
+    this.buildMap();
+
+    // Cursor Box
+    this.cursorBox = this.add.rectangle(0, 0, TILE_SIZE - 4, TILE_SIZE - 4);
+    this.cursorBox.setStrokeStyle(3, 0xffd166, 0.95);
+    this.cursorBox.setOrigin(0, 0);
+    this.cursorBox.setPosition(2, 2);
+    this.tweens.add({
+      targets: this.cursorBox,
+      alpha: 0.4,
+      duration: 500,
+      yoyo: true,
+      repeat: -1
+    });
+
+    // Spawn Units
+    this.units = [];
+    this.spawnInitialUnits();
+
+    // Build Sidebar UI
+    this.buildSidebar();
+
+    // Input Listeners
+    this.setupInputs();
+
+    // Initial Sidebar Inspection (select Allen by default for preview)
+    const allen = this.units.find(u => u.id === 'allen');
+    if (allen) {
+      this.updateCursor(allen.x, allen.y);
+      this.updateSidebar(allen.x, allen.y);
+    }
+
+    // Play Opening Banner
+    this.showPhaseBanner('PLAYER PHASE', `TURN ${this.turn} - 王城の門を奪還せよ！`, 0x1d4ed8, () => {
+      this.state = 'IDLE';
+    });
+  }
+
+  // ==========================================================================
+  // 1. Terrain Texture Generation & Character Spritesheet Animations
+  // ==========================================================================
+  generateTerrainTextures() {
+    const g = this.make.graphics({ x: 0, y: 0, add: false });
+
+    // --- 0: Plains ---
+    g.clear();
+    g.fillStyle(0x4d8c40, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle(0x5da14e, 1);
+    g.fillRect(4, 4, 56, 56);
+    g.fillStyle(0x3e7533, 1);
+    [[14, 18], [44, 14], [26, 42], [48, 46], [16, 48]].forEach(([px, py]) => {
+      g.fillRect(px, py, 3, 6);
+      g.fillRect(px + 3, py + 2, 3, 4);
+    });
+    g.lineStyle(1, 0x000000, 0.18);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_plains', 64, 64);
+
+    // --- 1: Forest ---
+    g.clear();
+    g.fillStyle(0x3f7833, 1);
+    g.fillRect(0, 0, 64, 64);
+    // Tree trunks
+    g.fillStyle(0x5c3a21, 1);
+    g.fillRect(18, 38, 6, 12);
+    g.fillRect(38, 42, 6, 12);
+    // Tree canopies
+    g.fillStyle(0x1e4d2b, 1);
+    g.fillCircle(21, 28, 14);
+    g.fillCircle(41, 32, 14);
+    g.fillStyle(0x2d6a3e, 1);
+    g.fillCircle(21, 25, 11);
+    g.fillCircle(41, 29, 11);
+    g.fillCircle(31, 18, 12);
+    g.fillStyle(0x408a52, 1);
+    g.fillCircle(29, 16, 8);
+    g.lineStyle(1, 0x000000, 0.18);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_forest', 64, 64);
+
+    // --- 2: Mountain ---
+    g.clear();
+    g.fillStyle(0x6c6556, 1);
+    g.fillRect(0, 0, 64, 64);
+    // Main peak
+    g.fillStyle(0x524b3e, 1);
+    g.fillTriangle(6, 56, 32, 8, 58, 56);
+    g.fillStyle(0x7d7463, 1);
+    g.fillTriangle(6, 56, 32, 8, 34, 56);
+    // Snow/highlight cap
+    g.fillStyle(0xdcd6cc, 1);
+    g.fillTriangle(23, 25, 32, 8, 41, 25);
+    g.lineStyle(1, 0x000000, 0.22);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_mountain', 64, 64);
+
+    // --- 3: Fort ---
+    g.clear();
+    g.fillStyle(0x4d8c40, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle(0x78828c, 1);
+    g.fillRect(10, 16, 44, 40);
+    g.fillStyle(0x949ea8, 1);
+    g.fillRect(14, 22, 36, 30);
+    // Battlements
+    g.fillStyle(0x5c6670, 1);
+    for (let bx = 10; bx <= 46; bx += 12) {
+      g.fillRect(bx, 10, 8, 8);
+    }
+    // Archway
+    g.fillStyle(0x2b3036, 1);
+    g.fillRect(25, 34, 14, 18);
+    g.fillCircle(32, 34, 7);
+    g.lineStyle(1, 0x000000, 0.22);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_fort', 64, 64);
+
+    // --- 4: Water / River ---
+    g.clear();
+    g.fillStyle(0x1d6396, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle(0x2878b5, 1);
+    g.fillRect(3, 3, 58, 58);
+    g.lineStyle(2, 0x72b6e8, 0.65);
+    g.beginPath();
+    g.moveTo(12, 20); g.lineTo(28, 20);
+    g.moveTo(34, 34); g.lineTo(52, 34);
+    g.moveTo(16, 48); g.lineTo(36, 48);
+    g.strokePath();
+    g.lineStyle(1, 0x000000, 0.18);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_water', 64, 64);
+
+    // --- 5: Castle Wall ---
+    g.clear();
+    g.fillStyle(0x3a3f47, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle(0x525863, 1);
+    g.fillRect(2, 2, 28, 18);
+    g.fillRect(34, 2, 28, 18);
+    g.fillRect(2, 24, 18, 18);
+    g.fillRect(24, 24, 38, 18);
+    g.fillRect(2, 46, 34, 16);
+    g.fillRect(40, 46, 22, 16);
+    g.lineStyle(2, 0x1f242b, 0.9);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_wall', 64, 64);
+
+    // --- 6: Castle Gate / Throne ---
+    g.clear();
+    g.fillStyle(0x5e5448, 1);
+    g.fillRect(0, 0, 64, 64);
+    // Red royal carpet
+    g.fillStyle(0x9e1b1b, 1);
+    g.fillRect(18, 6, 28, 58);
+    g.lineStyle(2, 0xffd166, 1);
+    g.strokeRect(18, 6, 28, 56);
+    // Golden Gate Pillars
+    g.fillStyle(0xd4a338, 1);
+    g.fillRect(8, 8, 10, 48);
+    g.fillRect(46, 8, 10, 48);
+    g.fillRect(6, 6, 52, 10);
+    // Gate Emblem
+    g.fillStyle(0xffea85, 1);
+    g.fillCircle(32, 11, 5);
+    g.generateTexture('tile_throne', 64, 64);
+  }
+
+  /**
+   * Registers 4-directional walking and idle animations for each 3x4 character spritesheet.
+   * Row 0 (0,1,2): UP, Row 1 (3,4,5): RIGHT, Row 2 (6,7,8): DOWN, Row 3 (9,10,11): LEFT
+   */
+  createCharacterAnimations() {
+    Object.keys(CHARACTER_SPRITESHEETS).forEach(key => {
+      if (this.anims.exists(`${key}_idle`)) return;
+
+      this.anims.create({
+        key: `${key}_up`,
+        frames: this.anims.generateFrameNumbers(key, { frames: [0, 1, 2, 1] }),
+        frameRate: 8,
+        repeat: -1
+      });
+      this.anims.create({
+        key: `${key}_right`,
+        frames: this.anims.generateFrameNumbers(key, { frames: [3, 4, 5, 4] }),
+        frameRate: 8,
+        repeat: -1
+      });
+      this.anims.create({
+        key: `${key}_down`,
+        frames: this.anims.generateFrameNumbers(key, { frames: [6, 7, 8, 7] }),
+        frameRate: 8,
+        repeat: -1
+      });
+      this.anims.create({
+        key: `${key}_left`,
+        frames: this.anims.generateFrameNumbers(key, { frames: [9, 10, 11, 10] }),
+        frameRate: 8,
+        repeat: -1
+      });
+      this.anims.create({
+        key: `${key}_idle`,
+        frames: this.anims.generateFrameNumbers(key, { frames: [6, 7, 8, 7] }),
+        frameRate: 3.5,
+        repeat: -1
+      });
+    });
+  }
+
+  playUnitDirectionAnim(unit, dx, dy) {
+    if (!unit || !unit.sprite) return;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      if (dx > 0) unit.sprite.play(`${unit.spriteKey}_right`, true);
+      else if (dx < 0) unit.sprite.play(`${unit.spriteKey}_left`, true);
+    } else {
+      if (dy > 0) unit.sprite.play(`${unit.spriteKey}_down`, true);
+      else if (dy < 0) unit.sprite.play(`${unit.spriteKey}_up`, true);
+    }
+  }
+
+  // ==========================================================================
+  // 2. Map & Unit Initialization
+  // ==========================================================================
+  buildMap() {
+    this.tileSprites = [];
+    for (let y = 0; y < MAP_ROWS; y++) {
+      const row = [];
+      for (let x = 0; x < MAP_COLS; x++) {
+        const tid = STAGE_MAP[y][x];
+        const tData = TERRAIN[tid];
+        const spr = this.add.image(x * TILE_SIZE, y * TILE_SIZE, tData.key).setOrigin(0, 0);
+        this.mapLayer.add(spr);
+        row.push(spr);
+      }
+      this.tileSprites.push(row);
+    }
+
+    // Add subtle label on Castle Gate
+    const gateBadge = this.add.text(
+      GATE_POS.x * TILE_SIZE + 32,
+      GATE_POS.y * TILE_SIZE + 8,
+      '👑城門',
+      {
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#ffd166',
+        backgroundColor: 'rgba(0,0,0,0.65)',
+        padding: { x: 3, y: 1 }
+      }
+    ).setOrigin(0.5, 0);
+    this.mapLayer.add(gateBadge);
+  }
+
+  spawnInitialUnits() {
+    INITIAL_UNITS.forEach(data => {
+      const unit = JSON.parse(JSON.stringify(data));
+      unit.acted = false;
+      unit.alive = true;
+
+      const container = this.add.container(
+        unit.x * TILE_SIZE + TILE_SIZE / 2,
+        unit.y * TILE_SIZE + TILE_SIZE / 2
+      );
+
+      // Faction ring under unit
+      const ringColor = unit.faction === 'player' ? 0x3b82f6 : 0xef4444;
+      const ring = this.add.ellipse(0, 20, 44, 14, ringColor, 0.45);
+      ring.setStrokeStyle(2, unit.faction === 'player' ? 0x93c5fd : 0xfca5a5, 0.9);
+
+      // Animated Character Sprite from 32x32 spritesheet (scaled 2x to 64x64)
+      const sprite = this.add.sprite(0, -4, unit.spriteKey, 7).setScale(2);
+      sprite.play(`${unit.spriteKey}_idle`);
+
+      // Boss / Lord badge
+      let badge = null;
+      if (unit.isLord || unit.isBoss) {
+        badge = this.add.text(-26, -28, unit.isLord ? '👑' : '💀', {
+          fontSize: '14px'
+        });
+      }
+
+      // HP Bar Background
+      const hpBg = this.add.rectangle(0, 26, 48, 7, 0x0f172a, 0.9);
+      hpBg.setStrokeStyle(1, 0x475569, 1);
+
+      // HP Bar Fill
+      const hpColor = unit.faction === 'player' ? 0x22c55e : 0xf43f5e;
+      const hpFill = this.add.rectangle(-23, 26, 46, 5, hpColor, 1).setOrigin(0, 0.5);
+
+      // HP Text
+      const hpText = this.add.text(24, 16, `${unit.hp}`, {
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 3
+      }).setOrigin(1, 0.5);
+
+      container.add([ring, sprite, hpBg, hpFill, hpText]);
+      if (badge) container.add(badge);
+
+      unit.container = container;
+      unit.sprite = sprite;
+      unit.ring = ring;
+      unit.hpFill = hpFill;
+      unit.hpText = hpText;
+
+      this.unitLayer.add(container);
+      this.units.push(unit);
+    });
+  }
+
+  updateUnitVisual(unit) {
+    if (!unit.alive) return;
+    const ratio = Math.max(0, unit.hp / unit.maxHp);
+    unit.hpFill.width = Math.max(0, Math.round(46 * ratio));
+    unit.hpText.setText(`${unit.hp}`);
+
+    if (unit.acted) {
+      unit.sprite.anims.stop();
+      unit.sprite.setFrame(7);
+      unit.sprite.setTint(0x777777);
+      unit.ring.setAlpha(0.15);
+    } else {
+      unit.sprite.clearTint();
+      unit.ring.setAlpha(0.45);
+      if (!unit.sprite.anims.isPlaying) {
+        unit.sprite.play(`${unit.spriteKey}_idle`, true);
+      }
+    }
+  }
+
+  getUnitAt(x, y) {
+    return this.units.find(u => u.alive && u.x === x && u.y === y) || null;
+  }
+
+  // ==========================================================================
+  // 3. Sidebar HUD & Buttons
+  // ==========================================================================
+  buildSidebar() {
+    const sx = MAP_WIDTH;
+    const bg = this.add.rectangle(sx, 0, SIDEBAR_WIDTH, GAME_HEIGHT, 0x0f172a, 1).setOrigin(0, 0);
+    bg.setStrokeStyle(2, 0x334155);
+    this.uiLayer.add(bg);
+
+    // Phase & Turn Header
+    const headerBox = this.add.rectangle(sx + 10, 10, SIDEBAR_WIDTH - 20, 62, 0x1e293b, 1).setOrigin(0, 0);
+    headerBox.setStrokeStyle(1, 0x475569);
+    this.uiLayer.add(headerBox);
+
+    this.turnText = this.add.text(sx + 22, 18, 'TURN 1', {
+      fontSize: '18px',
+      fontStyle: 'bold',
+      color: '#ffd166'
+    });
+    this.phaseText = this.add.text(sx + 22, 42, 'PLAYER PHASE (自軍フェイズ)', {
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: '#60a5fa'
+    });
+    this.uiLayer.add([this.turnText, this.phaseText]);
+
+    // Terrain Info Panel
+    const terrainBox = this.add.rectangle(sx + 10, 80, SIDEBAR_WIDTH - 20, 74, 0x1e293b, 1).setOrigin(0, 0);
+    terrainBox.setStrokeStyle(1, 0x475569);
+    this.terrainTitle = this.add.text(sx + 22, 88, '地形: 平地', {
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#f8fafc'
+    });
+    this.terrainStats = this.add.text(sx + 22, 110, '守備 +0  /  回避 +0%', {
+      fontSize: '13px',
+      color: '#38bdf8'
+    });
+    this.terrainDesc = this.add.text(sx + 22, 130, '', {
+      fontSize: '11px',
+      color: '#94a3b8'
+    });
+    this.uiLayer.add([terrainBox, this.terrainTitle, this.terrainStats, this.terrainDesc]);
+
+    // Unit Info Panel
+    const unitBox = this.add.rectangle(sx + 10, 162, SIDEBAR_WIDTH - 20, 260, 0x1e293b, 1).setOrigin(0, 0);
+    unitBox.setStrokeStyle(1, 0x475569);
+    this.uiLayer.add(unitBox);
+
+    this.unitHeader = this.add.text(sx + 22, 172, 'ユニット情報', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffd166'
+    });
+    this.unitSubHeader = this.add.text(sx + 22, 195, '', {
+      fontSize: '13px',
+      color: '#cbd5e1'
+    });
+    this.unitStatsText = this.add.text(sx + 22, 220, '', {
+      fontSize: '13px',
+      color: '#f1f5f9',
+      lineSpacing: 6
+    });
+    this.unitWeaponBox = this.add.text(sx + 22, 326, '', {
+      fontSize: '12px',
+      color: '#fde047',
+      lineSpacing: 4
+    });
+    this.unitQuoteText = this.add.text(sx + 22, 384, '', {
+      fontSize: '11px',
+      color: '#94a3b8',
+      wordWrap: { width: SIDEBAR_WIDTH - 44 }
+    });
+    this.uiLayer.add([
+      this.unitHeader,
+      this.unitSubHeader,
+      this.unitStatsText,
+      this.unitWeaponBox,
+      this.unitQuoteText
+    ]);
+
+    // Weapon Triangle Guide
+    const triGuide = this.add.text(
+      sx + SIDEBAR_WIDTH / 2,
+      432,
+      '【3すくみ】 ⚔️剣 ＞ 🪓斧 ＞ 🔱槍 ＞ ⚔️剣\n（有利: 威力+2・命中+15% ／ 🏹弓は天馬に特效）',
+      {
+        fontSize: '11px',
+        color: '#cbd5e1',
+        align: 'center',
+        lineSpacing: 3
+      }
+    ).setOrigin(0.5, 0);
+    this.uiLayer.add(triGuide);
+
+    // Bottom Control Buttons
+    this.dangerBtn = this.createSidebarButton(
+      sx + 14,
+      476,
+      142,
+      40,
+      '⚠️ 危険範囲: OFF',
+      0x4c1d95,
+      () => {
+        if (this.state === 'ANIMATING' || this.state === 'ENEMY_PHASE') return;
+        window.sfx.select();
+        this.showDangerZone = !this.showDangerZone;
+        this.dangerBtn.label.setText(this.showDangerZone ? '⚠️ 危険範囲: ON' : '⚠️ 危険範囲: OFF');
+        this.dangerBtn.bg.setFillStyle(this.showDangerZone ? 0x7c3aed : 0x4c1d95);
+        this.refreshDangerZone();
+      }
+    );
+
+    this.soundBtn = this.createSidebarButton(
+      sx + 164,
+      476,
+      142,
+      40,
+      '🔊 効果音: ON',
+      0x334155,
+      () => {
+        const muted = window.sfx.toggleMute();
+        this.soundBtn.label.setText(muted ? '🔇 効果音: OFF' : '🔊 効果音: ON');
+      }
+    );
+
+    this.endTurnBtn = this.createSidebarButton(
+      sx + 14,
+      524,
+      292,
+      42,
+      '⏭️ ターン終了 (END TURN)',
+      0x1d4ed8,
+      () => {
+        if (this.state !== 'IDLE' && this.state !== 'UNIT_SELECTED') return;
+        window.sfx.select();
+        this.clearHighlights();
+        this.startEnemyPhase();
+      }
+    );
+  }
+
+  createSidebarButton(x, y, w, h, text, color, onClick) {
+    const container = this.add.container(x, y);
+    const bg = this.add.rectangle(0, 0, w, h, color, 1).setOrigin(0, 0);
+    bg.setStrokeStyle(1, 0x94a3b8);
+    bg.setInteractive({ useHandCursor: true });
+
+    const label = this.add.text(w / 2, h / 2, text, {
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    bg.on('pointerover', () => bg.setAlpha(0.85));
+    bg.on('pointerout', () => bg.setAlpha(1));
+    bg.on('pointerdown', onClick);
+
+    container.add([bg, label]);
+    this.uiLayer.add(container);
+    return { container, bg, label };
+  }
+
+  updateSidebar(tx, ty) {
+    if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return;
+
+    const tid = STAGE_MAP[ty][tx];
+    const t = TERRAIN[tid];
+    this.terrainTitle.setText(`地形: ${t.name} (${tx}, ${ty})`);
+    const healInfo = t.heal > 0 ? `  /  回復 +${Math.round(t.heal * 100)}%` : '';
+    this.terrainStats.setText(`守備 +${t.def}  /  回避 +${t.avo}%${healInfo}`);
+    this.terrainDesc.setText(t.desc);
+
+    const u = this.getUnitAt(tx, ty) || this.selectedUnit;
+    if (!u) {
+      this.unitHeader.setText('ユニット未選択');
+      this.unitSubHeader.setText('ユニットにカーソルを合わせると詳細を表示');
+      this.unitStatsText.setText('');
+      this.unitWeaponBox.setText('');
+      this.unitQuoteText.setText('');
+      return;
+    }
+
+    const w = WEAPONS[u.weapon];
+    const factionLabel = u.faction === 'player' ? '【自軍】' : '【敵軍】';
+    this.unitHeader.setText(`${factionLabel} ${u.name}`);
+    this.unitHeader.setColor(u.faction === 'player' ? '#60a5fa' : '#f87171');
+
+    this.unitSubHeader.setText(
+      `${u.className}   Lv.${u.lv} (EXP: ${u.exp}/100)   ${u.acted ? '[行動済]' : ''}`
+    );
+
+    const powLabel = w.isMagic ? '魔力' : '力　';
+    this.unitStatsText.setText(
+      `ＨＰ: ${u.hp} / ${u.maxHp}      移動: ${u.mov}\n` +
+      `${powLabel}: ${u.str.toString().padEnd(4, ' ')}    技　: ${u.skl}\n` +
+      `速さ: ${u.spd.toString().padEnd(4, ' ')}    守備: ${u.def}    魔防: ${u.res}\n` +
+      `所持品: 🧪傷薬 (残り ${u.potions} 回)`
+    );
+
+    const rangeStr = w.minRange === w.maxRange ? `${w.minRange}` : `${w.minRange}〜${w.maxRange}`;
+    this.unitWeaponBox.setText(
+      `装備: ${w.icon} ${w.name} (威力:${w.mt} / 命中:${w.hit} / 必殺:${w.crit} / 射程:${rangeStr})\n` +
+      `${w.desc}`
+    );
+    this.unitQuoteText.setText(u.quote || '');
+  }
+
+  // ==========================================================================
+  // 4. Pathfinding (Dijkstra) & Range Calculation
+  // ==========================================================================
+  /**
+   * Computes all reachable tiles for `unit`.
+   * Returns a Map of "x,y" -> { x, y, cost, parentKey }
+   */
+  getReachableTiles(unit, ignoreEnemies = false) {
+    const startKey = `${unit.x},${unit.y}`;
+    const visited = new Map();
+    visited.set(startKey, { x: unit.x, y: unit.y, cost: 0, parentKey: null });
+
+    const queue = [{ x: unit.x, y: unit.y, cost: 0 }];
+
+    while (queue.length > 0) {
+      queue.sort((a, b) => a.cost - b.cost);
+      const curr = queue.shift();
+
+      const dirs = [
+        { dx: 0, dy: -1 },
+        { dx: 1, dy: 0 },
+        { dx: 0, dy: 1 },
+        { dx: -1, dy: 0 }
+      ];
+
+      for (const { dx, dy } of dirs) {
+        const nx = curr.x + dx;
+        const ny = curr.y + dy;
+        if (nx < 0 || nx >= MAP_COLS || ny < 0 || ny >= MAP_ROWS) continue;
+
+        const terrain = TERRAIN[STAGE_MAP[ny][nx]];
+        const moveCost = terrain.cost[unit.moveType] ?? 99;
+        if (moveCost >= 99) continue;
+
+        const occupant = this.getUnitAt(nx, ny);
+        if (occupant && occupant.faction !== unit.faction && !ignoreEnemies) {
+          // Cannot pass through enemy units
+          continue;
+        }
+
+        const newCost = curr.cost + moveCost;
+        if (newCost > unit.mov) continue;
+
+        const nKey = `${nx},${ny}`;
+        if (!visited.has(nKey) || visited.get(nKey).cost > newCost) {
+          visited.set(nKey, {
+            x: nx,
+            y: ny,
+            cost: newCost,
+            parentKey: `${curr.x},${curr.y}`
+          });
+          queue.push({ x: nx, y: ny, cost: newCost });
+        }
+      }
+    }
+
+    // Remove tiles occupied by other allied units (you can pass through allies, but cannot stop on them)
+    for (const [key, node] of visited.entries()) {
+      const occ = this.getUnitAt(node.x, node.y);
+      if (occ && occ.id !== unit.id) {
+        node.occupiedByAlly = true;
+      } else {
+        node.occupiedByAlly = false;
+      }
+    }
+
+    return visited;
+  }
+
+  /**
+   * Reconstructs path array [{x, y}, ...] from start to target (tx, ty)
+   */
+  reconstructPath(reachableMap, tx, ty) {
+    const path = [];
+    let key = `${tx},${ty}`;
+    while (key && reachableMap.has(key)) {
+      const node = reachableMap.get(key);
+      path.unshift({ x: node.x, y: node.y });
+      key = node.parentKey;
+    }
+    return path;
+  }
+
+  /**
+   * Returns all attackable tile coordinates Set("x,y") from a given reachableMap
+   */
+  getAttackableTilesFromReachable(unit, reachableMap) {
+    const weapon = WEAPONS[unit.weapon];
+    const attackSet = new Set();
+
+    for (const [, node] of reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+      for (let dy = -weapon.maxRange; dy <= weapon.maxRange; dy++) {
+        for (let dx = -weapon.maxRange; dx <= weapon.maxRange; dx++) {
+          const dist = Math.abs(dx) + Math.abs(dy);
+          if (dist < weapon.minRange || dist > weapon.maxRange) continue;
+          const ax = node.x + dx;
+          const ay = node.y + dy;
+          if (ax >= 0 && ax < MAP_COLS && ay >= 0 && ay < MAP_ROWS) {
+            attackSet.add(`${ax},${ay}`);
+          }
+        }
+      }
+    }
+    return attackSet;
+  }
+
+  /**
+   * Returns enemies within weapon range from a specific position (px, py)
+   */
+  getTargetsInRangeFromPos(unit, px, py) {
+    const weapon = WEAPONS[unit.weapon];
+    return this.units.filter(other => {
+      if (!other.alive || other.faction === unit.faction) return false;
+      const dist = Math.abs(px - other.x) + Math.abs(py - other.y);
+      return dist >= weapon.minRange && dist <= weapon.maxRange;
+    });
+  }
+
+  // ==========================================================================
+  // 5. Highlighting Movement, Attack & Danger Zones
+  // ==========================================================================
+  clearHighlights() {
+    this.highlightLayer.removeAll(true);
+    this.pathLayer.removeAll(true);
+  }
+
+  showUnitRanges(unit) {
+    this.clearHighlights();
+    this.reachableMap = this.getReachableTiles(unit);
+    this.attackableSet = this.getAttackableTilesFromReachable(unit, this.reachableMap);
+
+    // Draw Blue Reachable Tiles
+    for (const [key, node] of this.reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+      const rect = this.add.rectangle(
+        node.x * TILE_SIZE + 2,
+        node.y * TILE_SIZE + 2,
+        TILE_SIZE - 4,
+        TILE_SIZE - 4,
+        0x3b82f6,
+        0.38
+      ).setOrigin(0, 0);
+      rect.setStrokeStyle(1, 0x93c5fd, 0.75);
+      this.highlightLayer.add(rect);
+    }
+
+    // Draw Red Attackable Tiles (that are not valid standing tiles, or have an enemy on them)
+    for (const key of this.attackableSet) {
+      const [ax, ay] = key.split(',').map(Number);
+      const reachableNode = this.reachableMap.get(key);
+      const enemyOnTile = this.getUnitAt(ax, ay);
+      if (!reachableNode || reachableNode.occupiedByAlly || (enemyOnTile && enemyOnTile.faction !== unit.faction)) {
+        const rect = this.add.rectangle(
+          ax * TILE_SIZE + 2,
+          ay * TILE_SIZE + 2,
+          TILE_SIZE - 4,
+          TILE_SIZE - 4,
+          0xef4444,
+          0.42
+        ).setOrigin(0, 0);
+        rect.setStrokeStyle(1, 0xfca5a5, 0.8);
+        this.highlightLayer.add(rect);
+      }
+    }
+  }
+
+  drawPathPreview(tx, ty) {
+    this.pathLayer.removeAll(true);
+    if (!this.selectedUnit || !this.reachableMap) return;
+
+    const key = `${tx},${ty}`;
+    const node = this.reachableMap.get(key);
+    if (!node || node.occupiedByAlly) return;
+
+    const path = this.reconstructPath(this.reachableMap, tx, ty);
+    if (path.length <= 1) return;
+
+    const g = this.add.graphics();
+    g.lineStyle(5, 0xffd166, 0.9);
+    g.beginPath();
+    path.forEach((pt, idx) => {
+      const cx = pt.x * TILE_SIZE + TILE_SIZE / 2;
+      const cy = pt.y * TILE_SIZE + TILE_SIZE / 2;
+      if (idx === 0) g.moveTo(cx, cy);
+      else g.lineTo(cx, cy);
+    });
+    g.strokePath();
+
+    // Target circle at end of path
+    const last = path[path.length - 1];
+    g.fillStyle(0xffd166, 1);
+    g.fillCircle(last.x * TILE_SIZE + TILE_SIZE / 2, last.y * TILE_SIZE + TILE_SIZE / 2, 7);
+    this.pathLayer.add(g);
+  }
+
+  refreshDangerZone() {
+    this.dangerLayer.removeAll(true);
+    const dangerTiles = new Set();
+
+    const enemiesToCheck = this.showDangerZone
+      ? this.units.filter(u => u.alive && u.faction === 'enemy')
+      : (this.inspectedEnemy && this.inspectedEnemy.alive ? [this.inspectedEnemy] : []);
+
+    enemiesToCheck.forEach(enemy => {
+      const rMap = this.getReachableTiles(enemy);
+      const aSet = this.getAttackableTilesFromReachable(enemy, rMap);
+      aSet.forEach(k => dangerTiles.add(k));
+    });
+
+    dangerTiles.forEach(key => {
+      const [dx, dy] = key.split(',').map(Number);
+      const rect = this.add.rectangle(
+        dx * TILE_SIZE + 3,
+        dy * TILE_SIZE + 3,
+        TILE_SIZE - 6,
+        TILE_SIZE - 6,
+        0xa855f7,
+        0.32
+      ).setOrigin(0, 0);
+      rect.setStrokeStyle(1.5, 0xe879f9, 0.8);
+      this.dangerLayer.add(rect);
+    });
+  }
+
+  // ==========================================================================
+  // 6. Input Handling & Player Interaction Flow
+  // ==========================================================================
+  setupInputs() {
+    this.input.on('pointermove', pointer => {
+      if (pointer.x >= MAP_WIDTH || pointer.y >= MAP_HEIGHT) return;
+      const tx = Math.floor(pointer.x / TILE_SIZE);
+      const ty = Math.floor(pointer.y / TILE_SIZE);
+
+      if (this.cursorX !== tx || this.cursorY !== ty) {
+        this.updateCursor(tx, ty);
+        if (this.state === 'IDLE' || this.state === 'UNIT_SELECTED' || this.state === 'SELECT_TARGET') {
+          this.updateSidebar(tx, ty);
+        }
+        if (this.state === 'UNIT_SELECTED') {
+          this.drawPathPreview(tx, ty);
+        }
+      }
+    });
+
+    this.input.on('pointerdown', pointer => {
+      // Right-click cancels current action
+      if (pointer.rightButtonDown()) {
+        this.handleCancel();
+        return;
+      }
+
+      if (pointer.x >= MAP_WIDTH || pointer.y >= MAP_HEIGHT) return;
+      const tx = Math.floor(pointer.x / TILE_SIZE);
+      const ty = Math.floor(pointer.y / TILE_SIZE);
+
+      this.handleTileClick(tx, ty);
+    });
+
+    this.input.keyboard.on('keydown-ESC', () => {
+      this.handleCancel();
+    });
+  }
+
+  updateCursor(tx, ty) {
+    this.cursorX = tx;
+    this.cursorY = ty;
+    this.cursorBox.setPosition(tx * TILE_SIZE + 2, ty * TILE_SIZE + 2);
+  }
+
+  handleCancel() {
+    if (this.state === 'UNIT_SELECTED') {
+      window.sfx.cancel();
+      this.selectedUnit = null;
+      this.clearHighlights();
+      this.state = 'IDLE';
+      this.updateSidebar(this.cursorX, this.cursorY);
+    } else if (this.state === 'ACTION_MENU' || this.state === 'SELECT_TARGET' || this.state === 'BATTLE_FORECAST') {
+      window.sfx.cancel();
+      this.modalLayer.removeAll(true);
+      this.revertUnitMove();
+    }
+  }
+
+  handleTileClick(tx, ty) {
+    if (this.state === 'IDLE') {
+      const clickedUnit = this.getUnitAt(tx, ty);
+      if (clickedUnit && clickedUnit.faction === 'player' && !clickedUnit.acted) {
+        window.sfx.select();
+        this.selectedUnit = clickedUnit;
+        this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
+        this.state = 'UNIT_SELECTED';
+        this.showUnitRanges(clickedUnit);
+        this.updateSidebar(tx, ty);
+      } else if (clickedUnit && clickedUnit.faction === 'enemy') {
+        window.sfx.cursor();
+        // Toggle individual enemy threat range inspection
+        this.inspectedEnemy = (this.inspectedEnemy === clickedUnit) ? null : clickedUnit;
+        this.refreshDangerZone();
+        this.updateSidebar(tx, ty);
+      } else {
+        window.sfx.cursor();
+        this.inspectedEnemy = null;
+        this.refreshDangerZone();
+        this.updateSidebar(tx, ty);
+      }
+      return;
+    }
+
+    if (this.state === 'UNIT_SELECTED') {
+      const unit = this.selectedUnit;
+      const key = `${tx},${ty}`;
+      const clickedUnit = this.getUnitAt(tx, ty);
+
+      // 1) Did the player click directly on an enemy that can be attacked from a reachable tile?
+      if (clickedUnit && clickedUnit.faction === 'enemy' && this.attackableSet.has(key)) {
+        const bestTile = this.findBestAttackTileForPlayer(unit, clickedUnit);
+        if (bestTile) {
+          window.sfx.select();
+          this.moveUnitAlongPath(unit, bestTile.x, bestTile.y, () => {
+            this.openBattleForecast(unit, clickedUnit);
+          });
+          return;
+        }
+      }
+
+      // 2) Did the player click on another un-acted friendly unit to switch selection?
+      if (clickedUnit && clickedUnit.faction === 'player' && clickedUnit.id !== unit.id && !clickedUnit.acted) {
+        window.sfx.select();
+        this.selectedUnit = clickedUnit;
+        this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
+        this.showUnitRanges(clickedUnit);
+        this.updateSidebar(tx, ty);
+        return;
+      }
+
+      // 3) Did the player click a valid reachable destination tile?
+      const node = this.reachableMap.get(key);
+      if (node && !node.occupiedByAlly) {
+        window.sfx.select();
+        this.moveUnitAlongPath(unit, tx, ty, () => {
+          this.openActionMenu(unit);
+        });
+      } else {
+        this.handleCancel();
+      }
+      return;
+    }
+
+    if (this.state === 'SELECT_TARGET') {
+      const target = this.getUnitAt(tx, ty);
+      if (target && target.faction === 'enemy' && this.validTargets.includes(target)) {
+        window.sfx.select();
+        this.openBattleForecast(this.selectedUnit, target);
+      } else {
+        window.sfx.cancel();
+        this.openActionMenu(this.selectedUnit);
+      }
+    }
+  }
+
+  findBestAttackTileForPlayer(unit, enemy) {
+    const weapon = WEAPONS[unit.weapon];
+    let candidates = [];
+
+    for (const [, node] of this.reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+      const dist = Math.abs(node.x - enemy.x) + Math.abs(node.y - enemy.y);
+      if (dist >= weapon.minRange && dist <= weapon.maxRange) {
+        const terrain = TERRAIN[STAGE_MAP[node.y][node.x]];
+        candidates.push({
+          x: node.x,
+          y: node.y,
+          cost: node.cost,
+          terrainScore: terrain.def * 10 + terrain.avo
+        });
+      }
+    }
+
+    if (candidates.length === 0) return null;
+    // Prefer current tile if already in range, otherwise highest terrain defense/avoid, then shortest move
+    candidates.sort((a, b) => {
+      if (a.x === unit.x && a.y === unit.y) return -1;
+      if (b.x === unit.x && b.y === unit.y) return 1;
+      if (b.terrainScore !== a.terrainScore) return b.terrainScore - a.terrainScore;
+      return a.cost - b.cost;
+    });
+    return candidates[0];
+  }
+
+  moveUnitAlongPath(unit, destX, destY, onComplete) {
+    this.state = 'ANIMATING';
+    const path = this.reconstructPath(this.reachableMap, destX, destY);
+    this.clearHighlights();
+
+    unit.x = destX;
+    unit.y = destY;
+
+    if (path.length <= 1) {
+      onComplete();
+      return;
+    }
+
+    let idx = 1;
+    const stepNext = () => {
+      if (idx >= path.length) {
+        if (unit.sprite && unit.alive) {
+          unit.sprite.play(`${unit.spriteKey}_idle`, true);
+        }
+        onComplete();
+        return;
+      }
+      const prevPt = path[idx - 1];
+      const pt = path[idx];
+      this.playUnitDirectionAnim(unit, pt.x - prevPt.x, pt.y - prevPt.y);
+
+      window.sfx.step();
+      this.tweens.add({
+        targets: unit.container,
+        x: pt.x * TILE_SIZE + TILE_SIZE / 2,
+        y: pt.y * TILE_SIZE + TILE_SIZE / 2,
+        duration: 110,
+        onComplete: () => {
+          idx++;
+          stepNext();
+        }
+      });
+    };
+    stepNext();
+  }
+
+  revertUnitMove() {
+    const unit = this.selectedUnit;
+    if (!unit || !this.originalPos) return;
+    unit.x = this.originalPos.x;
+    unit.y = this.originalPos.y;
+    unit.container.setPosition(
+      unit.x * TILE_SIZE + TILE_SIZE / 2,
+      unit.y * TILE_SIZE + TILE_SIZE / 2
+    );
+    if (unit.sprite) {
+      unit.sprite.play(`${unit.spriteKey}_idle`, true);
+    }
+    this.state = 'UNIT_SELECTED';
+    this.showUnitRanges(unit);
+    this.updateSidebar(unit.x, unit.y);
+  }
+
+  // ==========================================================================
+  // 7. Action Menu & Target Selection
+  // ==========================================================================
+  openActionMenu(unit) {
+    this.state = 'ACTION_MENU';
+    this.modalLayer.removeAll(true);
+    this.clearHighlights();
+
+    const targets = this.getTargetsInRangeFromPos(unit, unit.x, unit.y);
+    this.validTargets = targets;
+
+    // Highlight attackable enemies if any
+    targets.forEach(t => {
+      const rect = this.add.rectangle(
+        t.x * TILE_SIZE + 2,
+        t.y * TILE_SIZE + 2,
+        TILE_SIZE - 4,
+        TILE_SIZE - 4,
+        0xef4444,
+        0.45
+      ).setOrigin(0, 0);
+      rect.setStrokeStyle(2, 0xfca5a5, 1);
+      this.highlightLayer.add(rect);
+    });
+
+    const buttons = [];
+
+    // 1. Seize (制圧) - If unit is Lord and standing on Gate (10, 1)
+    if (unit.isLord && unit.x === GATE_POS.x && unit.y === GATE_POS.y) {
+      buttons.push({
+        label: '👑 城門を制圧',
+        color: 0xd97706,
+        action: () => {
+          window.sfx.select();
+          this.modalLayer.removeAll(true);
+          this.triggerVictory('アレンが王城の門を制圧した！');
+        }
+      });
+    }
+
+    // 2. Attack (攻撃)
+    if (targets.length > 0) {
+      buttons.push({
+        label: '⚔️ 攻 撃',
+        color: 0xdc2626,
+        action: () => {
+          window.sfx.select();
+          this.modalLayer.removeAll(true);
+          if (targets.length === 1) {
+            this.openBattleForecast(unit, targets[0]);
+          } else {
+            this.state = 'SELECT_TARGET';
+            this.showFloatingTip('攻撃する敵をクリックしてください');
+          }
+        }
+      });
+    }
+
+    // 3. Vulnerary / Heal (傷薬)
+    if (unit.potions > 0 && unit.hp < unit.maxHp) {
+      buttons.push({
+        label: `🧪 傷薬 (${unit.potions})`,
+        color: 0x059669,
+        action: () => {
+          window.sfx.heal();
+          this.modalLayer.removeAll(true);
+          this.clearHighlights();
+          this.usePotion(unit);
+        }
+      });
+    }
+
+    // 4. Wait (待機)
+    buttons.push({
+      label: '⏳ 待 機',
+      color: 0x2563eb,
+      action: () => {
+        window.sfx.select();
+        this.modalLayer.removeAll(true);
+        this.clearHighlights();
+        this.finishUnitAction(unit);
+      }
+    });
+
+    // 5. Cancel (戻る)
+    buttons.push({
+      label: '↩️ 戻 る',
+      color: 0x475569,
+      action: () => {
+        this.handleCancel();
+      }
+    });
+
+    // Position menu near unit, keeping inside map bounds
+    const menuW = 148;
+    const btnH = 36;
+    const pad = 8;
+    const menuH = buttons.length * (btnH + 6) + pad * 2 - 6;
+
+    let mx = (unit.x + 1) * TILE_SIZE + 8;
+    if (mx + menuW > MAP_WIDTH - 8) {
+      mx = unit.x * TILE_SIZE - menuW - 8;
+    }
+    let my = unit.y * TILE_SIZE;
+    if (my + menuH > MAP_HEIGHT - 8) {
+      my = MAP_HEIGHT - menuH - 8;
+    }
+    my = Math.max(8, my);
+
+    const panel = this.add.rectangle(mx, my, menuW, menuH, 0x0f172a, 0.95).setOrigin(0, 0);
+    panel.setStrokeStyle(2, 0x60a5fa);
+    this.modalLayer.add(panel);
+
+    buttons.forEach((b, i) => {
+      const by = my + pad + i * (btnH + 6);
+      const btnBg = this.add.rectangle(mx + pad, by, menuW - pad * 2, btnH, b.color, 1).setOrigin(0, 0);
+      btnBg.setStrokeStyle(1, 0xe2e8f0, 0.8);
+      btnBg.setInteractive({ useHandCursor: true });
+
+      const txt = this.add.text(mx + menuW / 2, by + btnH / 2, b.label, {
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color: '#ffffff'
+      }).setOrigin(0.5);
+
+      btnBg.on('pointerover', () => btnBg.setAlpha(0.85));
+      btnBg.on('pointerout', () => btnBg.setAlpha(1));
+      btnBg.on('pointerdown', (pointer, lx, ly, event) => {
+        event.stopPropagation();
+        b.action();
+      });
+
+      this.modalLayer.add([btnBg, txt]);
+    });
+  }
+
+  usePotion(unit) {
+    this.state = 'ANIMATING';
+    unit.potions--;
+    const healAmt = Math.min(12, unit.maxHp - unit.hp);
+    unit.hp += healAmt;
+    this.updateUnitVisual(unit);
+
+    this.spawnFloatingText(
+      unit.x * TILE_SIZE + 32,
+      unit.y * TILE_SIZE + 16,
+      `+${healAmt} HP!`,
+      '#4ade80'
+    );
+
+    const ring = this.add.circle(
+      unit.x * TILE_SIZE + 32,
+      unit.y * TILE_SIZE + 32,
+      10,
+      0x4ade80,
+      0.6
+    );
+    this.effectLayer.add(ring);
+    this.tweens.add({
+      targets: ring,
+      radius: 36,
+      alpha: 0,
+      duration: 500,
+      onComplete: () => {
+        ring.destroy();
+        this.finishUnitAction(unit);
+      }
+    });
+  }
+
+  finishUnitAction(unit) {
+    unit.acted = true;
+    this.updateUnitVisual(unit);
+    this.selectedUnit = null;
+    this.originalPos = null;
+    this.state = 'IDLE';
+    this.refreshDangerZone();
+    this.updateSidebar(unit.x, unit.y);
+
+    // Check if all player units have acted -> Auto end turn after brief pause
+    const remaining = this.units.filter(u => u.alive && u.faction === 'player' && !u.acted);
+    if (remaining.length === 0) {
+      this.time.delayedCall(350, () => {
+        if (this.state === 'IDLE' && this.phase === 'player') {
+          this.startEnemyPhase();
+        }
+      });
+    }
+  }
+
+  // ==========================================================================
+  // 8. Battle Forecast Modal (戦闘予測ウィンドウ)
+  // ==========================================================================
+  openBattleForecast(attacker, defender) {
+    this.state = 'BATTLE_FORECAST';
+    this.modalLayer.removeAll(true);
+
+    const forecast = calculateCombatForecast(attacker, defender);
+    const attW = WEAPONS[attacker.weapon];
+    const defW = WEAPONS[defender.weapon];
+
+    const w = 440;
+    const h = 310;
+    const cx = Math.floor((MAP_WIDTH - w) / 2);
+    const cy = Math.floor((MAP_HEIGHT - h) / 2);
+
+    const bg = this.add.rectangle(cx, cy, w, h, 0x0f172a, 0.96).setOrigin(0, 0);
+    bg.setStrokeStyle(3, 0xffd166);
+    this.modalLayer.add(bg);
+
+    const title = this.add.text(cx + w / 2, cy + 16, '⚔️ 戦 闘 予 測 (BATTLE FORECAST)', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffd166'
+    }).setOrigin(0.5, 0);
+    this.modalLayer.add(title);
+
+    // Left Column (Attacker - Blue) & Right Column (Defender - Red)
+    const leftBox = this.add.rectangle(cx + 16, cy + 46, 175, 195, 0x1e3a8a, 0.6).setOrigin(0, 0);
+    leftBox.setStrokeStyle(1, 0x60a5fa);
+    const rightBox = this.add.rectangle(cx + w - 191, cy + 46, 175, 195, 0x7f1d1d, 0.6).setOrigin(0, 0);
+    rightBox.setStrokeStyle(1, 0xf87171);
+    this.modalLayer.add([leftBox, rightBox]);
+
+    const triSymbol = (state) => {
+      if (state === 'advantage') return '🔼有利!';
+      if (state === 'disadvantage') return '🔽不利';
+      return '';
+    };
+
+    // Attacker Header
+    const attHeader = this.add.text(cx + 103, cy + 54, `${attacker.name} (${attacker.className})`, {
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#93c5fd'
+    }).setOrigin(0.5, 0);
+    const attWeaponTxt = this.add.text(
+      cx + 103,
+      cy + 76,
+      `${attW.icon}${attW.name} ${triSymbol(forecast.initiator.triangle)}`,
+      { fontSize: '12px', color: '#fde047' }
+    ).setOrigin(0.5, 0);
+
+    // Defender Header
+    const defHeader = this.add.text(cx + w - 103, cy + 54, `${defender.name} (${defender.className})`, {
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#fca5a5'
+    }).setOrigin(0.5, 0);
+    const defWeaponTxt = this.add.text(
+      cx + w - 103,
+      cy + 76,
+      `${defW.icon}${defW.name} ${triSymbol(forecast.target.triangle)}`,
+      { fontSize: '12px', color: '#fde047' }
+    ).setOrigin(0.5, 0);
+
+    this.modalLayer.add([attHeader, attWeaponTxt, defHeader, defWeaponTxt]);
+
+    // Center Labels (HP, 威力, 命中, 必殺)
+    const rows = [
+      {
+        label: 'ＨＰ',
+        attVal: `${attacker.hp}`,
+        defVal: `${defender.hp}`
+      },
+      {
+        label: '威力',
+        attVal: forecast.initiator.canAttack
+          ? `${forecast.initiator.dmg}${forecast.initiator.attacks === 2 ? ' ×2' : ''}${forecast.initiator.effective ? ' 特效!' : ''}`
+          : 'ー',
+        defVal: forecast.target.canAttack
+          ? `${forecast.target.dmg}${forecast.target.attacks === 2 ? ' ×2' : ''}${forecast.target.effective ? ' 特效!' : ''}`
+          : '反撃不可'
+      },
+      {
+        label: '命中',
+        attVal: forecast.initiator.canAttack ? `${forecast.initiator.hit}%` : 'ー',
+        defVal: forecast.target.canAttack ? `${forecast.target.hit}%` : 'ー'
+      },
+      {
+        label: '必殺',
+        attVal: forecast.initiator.canAttack ? `${forecast.initiator.crit}%` : 'ー',
+        defVal: forecast.target.canAttack ? `${forecast.target.crit}%` : 'ー'
+      }
+    ];
+
+    rows.forEach((r, idx) => {
+      const ry = cy + 108 + idx * 32;
+      const midLbl = this.add.text(cx + w / 2, ry, r.label, {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#cbd5e1',
+        backgroundColor: '#1e293b',
+        padding: { x: 8, y: 2 }
+      }).setOrigin(0.5, 0);
+
+      const aTxt = this.add.text(cx + 103, ry, r.attVal, {
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: '#ffffff'
+      }).setOrigin(0.5, 0);
+
+      const dTxt = this.add.text(cx + w - 103, ry, r.defVal, {
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: r.defVal === '反撃不可' ? '#94a3b8' : '#ffffff'
+      }).setOrigin(0.5, 0);
+
+      this.modalLayer.add([midLbl, aTxt, dTxt]);
+    });
+
+    // Confirm Attack & Cancel Buttons
+    const startBtn = this.add.rectangle(cx + 45, cy + 252, 165, 42, 0xdc2626, 1).setOrigin(0, 0);
+    startBtn.setStrokeStyle(2, 0xfef08a);
+    startBtn.setInteractive({ useHandCursor: true });
+    const startLbl = this.add.text(cx + 45 + 82.5, cy + 252 + 21, '⚔️ 戦闘開始！', {
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    startBtn.on('pointerdown', (p, lx, ly, ev) => {
+      ev.stopPropagation();
+      window.sfx.select();
+      this.modalLayer.removeAll(true);
+      this.clearHighlights();
+      this.executeCombat(attacker, defender, () => {
+        if (this.state === 'GAME_OVER') return;
+        if (attacker.alive) {
+          this.finishUnitAction(attacker);
+        } else {
+          this.selectedUnit = null;
+          this.state = 'IDLE';
+        }
+      });
+    });
+
+    const backBtn = this.add.rectangle(cx + 230, cy + 252, 165, 42, 0x475569, 1).setOrigin(0, 0);
+    backBtn.setStrokeStyle(1, 0xcbd5e1);
+    backBtn.setInteractive({ useHandCursor: true });
+    const backLbl = this.add.text(cx + 230 + 82.5, cy + 252 + 21, '↩️ やめる', {
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    backBtn.on('pointerdown', (p, lx, ly, ev) => {
+      ev.stopPropagation();
+      window.sfx.cancel();
+      this.openActionMenu(attacker);
+    });
+
+    this.modalLayer.add([startBtn, startLbl, backBtn, backLbl]);
+  }
+
+  // ==========================================================================
+  // 9. Dramatic Combat Execution & Level Up System
+  // ==========================================================================
+  executeCombat(initiator, target, onComplete) {
+    this.state = 'ANIMATING';
+    const forecast = calculateCombatForecast(initiator, target);
+
+    // Build ordered attack strikes:
+    // 1. Initiator strike 1
+    // 2. Target counter-strike 1 (if canAttack)
+    // 3. Initiator follow-up strike 2 (if attacks === 2)
+    // 4. Target follow-up strike 2 (if canAttack && attacks === 2)
+    const strikes = [];
+    if (forecast.initiator.canAttack) {
+      strikes.push({ attacker: initiator, defender: target, stats: forecast.initiator });
+    }
+    if (forecast.target.canAttack) {
+      strikes.push({ attacker: target, defender: initiator, stats: forecast.target });
+    }
+    if (forecast.initiator.canAttack && forecast.initiator.attacks === 2) {
+      strikes.push({ attacker: initiator, defender: target, stats: forecast.initiator });
+    }
+    if (forecast.target.canAttack && forecast.target.attacks === 2) {
+      strikes.push({ attacker: target, defender: initiator, stats: forecast.target });
+    }
+
+    // Show Boss Pre-Battle Quote if fighting General Guld for the first time
+    if ((initiator.isBoss || target.isBoss) && !this.bossQuoteShown) {
+      this.bossQuoteShown = true;
+      this.showFloatingTip('ガルド将軍「小童め！この手斧で粉砕してくれるわ！」', 2000);
+    }
+
+    let stepIdx = 0;
+    const runNextStrike = () => {
+      if (!initiator.alive || !target.alive || stepIdx >= strikes.length) {
+        this.handlePostCombatExp(initiator, target, onComplete);
+        return;
+      }
+
+      const strike = strikes[stepIdx++];
+      this.performSingleStrike(strike.attacker, strike.defender, strike.stats, () => {
+        this.time.delayedCall(220, runNextStrike);
+      });
+    };
+
+    runNextStrike();
+  }
+
+  performSingleStrike(attacker, defender, stats, onDone) {
+    const startX = attacker.container.x;
+    const startY = attacker.container.y;
+    const targetX = defender.container.x;
+    const targetY = defender.container.y;
+
+    // Face each other during attack
+    this.playUnitDirectionAnim(attacker, defender.x - attacker.x, defender.y - attacker.y);
+    this.playUnitDirectionAnim(defender, attacker.x - defender.x, attacker.y - defender.y);
+
+    const angle = Phaser.Math.Angle.Between(startX, startY, targetX, targetY);
+    const lungeX = startX + Math.cos(angle) * 20;
+    const lungeY = startY + Math.sin(angle) * 20;
+
+    const weapon = WEAPONS[attacker.weapon];
+
+    // Lunge forward
+    this.tweens.add({
+      targets: attacker.container,
+      x: lungeX,
+      y: lungeY,
+      duration: 130,
+      yoyo: true,
+      onYoyo: () => {
+        // Projectile / Magic visual if ranged
+        if (weapon.isMagic) {
+          window.sfx.magic();
+          const fireball = this.add.circle(startX, startY, 10, 0xf97316, 1);
+          fireball.setStrokeStyle(3, 0xfef08a);
+          this.effectLayer.add(fireball);
+          this.tweens.add({
+            targets: fireball,
+            x: targetX,
+            y: targetY,
+            duration: 180,
+            onComplete: () => {
+              fireball.destroy();
+              this.resolveHitOnDefender(attacker, defender, stats, onDone);
+            }
+          });
+        } else {
+          this.resolveHitOnDefender(attacker, defender, stats, onDone);
+        }
+      }
+    });
+  }
+
+  resolveHitOnDefender(attacker, defender, stats, onDone) {
+    const rollHit = Math.random() * 100;
+    const isHit = rollHit < stats.hit;
+
+    const defX = defender.container.x;
+    const defY = defender.container.y;
+
+    if (!isHit) {
+      window.sfx.miss();
+      // Dodge sidestep animation
+      this.tweens.add({
+        targets: defender.container,
+        x: defX + 12,
+        duration: 80,
+        yoyo: true
+      });
+      this.spawnFloatingText(defX, defY - 18, 'MISS!', '#93c5fd');
+      this.time.delayedCall(340, onDone);
+      return;
+    }
+
+    const rollCrit = Math.random() * 100;
+    const isCrit = rollCrit < stats.crit;
+    const finalDmg = isCrit ? stats.dmg * 3 : stats.dmg;
+
+    if (isCrit) {
+      window.sfx.crit();
+      this.cameras.main.shake(220, 0.012);
+    } else {
+      window.sfx.hit();
+      this.cameras.main.shake(110, 0.005);
+    }
+
+    // Slash / Impact Burst Effect
+    const impact = this.add.circle(defX, defY, 8, isCrit ? 0xfacc15 : 0xffffff, 0.9);
+    this.effectLayer.add(impact);
+    this.tweens.add({
+      targets: impact,
+      radius: isCrit ? 40 : 26,
+      alpha: 0,
+      duration: 240,
+      onComplete: () => impact.destroy()
+    });
+
+    // Apply damage
+    defender.hp = Math.max(0, defender.hp - finalDmg);
+    this.updateUnitVisual(defender);
+    this.updateSidebar(defender.x, defender.y);
+
+    const dmgLabel = isCrit ? `💥CRITICAL! -${finalDmg}` : `-${finalDmg}`;
+    const dmgColor = isCrit ? '#facc15' : '#f87171';
+    this.spawnFloatingText(defX, defY - 20, dmgLabel, dmgColor);
+
+    if (defender.hp <= 0) {
+      defender.alive = false;
+      this.tweens.add({
+        targets: defender.container,
+        alpha: 0,
+        scaleX: 0.3,
+        scaleY: 0.3,
+        duration: 420,
+        onComplete: () => {
+          defender.container.setVisible(false);
+          this.refreshDangerZone();
+          this.checkVictoryOrDefeatAfterKill(defender, onDone);
+        }
+      });
+    } else {
+      this.time.delayedCall(360, onDone);
+    }
+  }
+
+  checkVictoryOrDefeatAfterKill(deadUnit, onContinue) {
+    // 1. If Lord (Allen) died -> Game Over!
+    if (deadUnit.isLord) {
+      this.triggerDefeat('主人公アレンが倒れた…');
+      return;
+    }
+
+    // 2. If all player units died -> Game Over!
+    const alivePlayers = this.units.filter(u => u.alive && u.faction === 'player');
+    if (alivePlayers.length === 0) {
+      this.triggerDefeat('味方部隊が全滅した…');
+      return;
+    }
+
+    // 3. If all enemies are defeated -> Stage Clear!
+    const aliveEnemies = this.units.filter(u => u.alive && u.faction === 'enemy');
+    if (aliveEnemies.length === 0) {
+      this.triggerVictory('敵軍をすべて撃破し、王城を奪還した！');
+      return;
+    }
+
+    if (deadUnit.isBoss) {
+      this.showFloatingTip('敵将ガルドを撃破！アレンで城門を「制圧」するか残敵を掃討せよ！', 3200);
+    }
+
+    onContinue();
+  }
+
+  handlePostCombatExp(initiator, target, onComplete) {
+    if (this.state === 'GAME_OVER') return;
+
+    const playerUnit = initiator.faction === 'player' ? initiator : (target.faction === 'player' ? target : null);
+    const enemyUnit = initiator.faction === 'enemy' ? initiator : target;
+
+    if (!playerUnit || !playerUnit.alive) {
+      onComplete();
+      return;
+    }
+
+    const gainedExp = !enemyUnit.alive ? (enemyUnit.isBoss ? 80 : 48) : 24;
+    playerUnit.exp += gainedExp;
+
+    this.spawnFloatingText(
+      playerUnit.container.x,
+      playerUnit.container.y - 30,
+      `+${gainedExp} EXP`,
+      '#fde047'
+    );
+
+    if (playerUnit.exp >= 100) {
+      playerUnit.exp -= 100;
+      playerUnit.lv += 1;
+      this.time.delayedCall(450, () => {
+        this.showLevelUpBanner(playerUnit, onComplete);
+      });
+    } else {
+      this.updateSidebar(playerUnit.x, playerUnit.y);
+      this.time.delayedCall(380, onComplete);
+    }
+  }
+
+  showLevelUpBanner(unit, onComplete) {
+    window.sfx.levelUp();
+
+    // Roll Fire Emblem growth rates
+    const gains = {
+      maxHp: Math.random() < 0.85 ? 1 : 0,
+      str: Math.random() < 0.65 ? 1 : 0,
+      skl: Math.random() < 0.60 ? 1 : 0,
+      spd: Math.random() < 0.60 ? 1 : 0,
+      def: Math.random() < 0.45 ? 1 : 0,
+      res: Math.random() < 0.40 ? 1 : 0
+    };
+    // Ensure at least 2 stats go up
+    if (Object.values(gains).reduce((a, b) => a + b, 0) < 2) {
+      gains.maxHp = 1;
+      gains.str = 1;
+    }
+
+    unit.maxHp += gains.maxHp;
+    unit.hp += gains.maxHp;
+    unit.str += gains.str;
+    unit.skl += gains.skl;
+    unit.spd += gains.spd;
+    unit.def += gains.def;
+    unit.res += gains.res;
+    this.updateUnitVisual(unit);
+    this.updateSidebar(unit.x, unit.y);
+
+    const w = 320;
+    const h = 210;
+    const cx = Math.floor((MAP_WIDTH - w) / 2);
+    const cy = Math.floor((MAP_HEIGHT - h) / 2);
+
+    const box = this.add.container(cx, cy);
+    const bg = this.add.rectangle(0, 0, w, h, 0x1e1b4b, 0.96).setOrigin(0, 0);
+    bg.setStrokeStyle(3, 0xfacc15);
+
+    const title = this.add.text(w / 2, 16, `✨ LEVEL UP! (${unit.name} Lv.${unit.lv})`, {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#fde047'
+    }).setOrigin(0.5, 0);
+
+    const statLines = [
+      `ＨＰ: ${unit.maxHp} ${gains.maxHp ? '(+1 UP!)' : ''}`,
+      `力/魔: ${unit.str} ${gains.str ? '(+1 UP!)' : ''}`,
+      `技　: ${unit.skl} ${gains.skl ? '(+1 UP!)' : ''}`,
+      `速さ: ${unit.spd} ${gains.spd ? '(+1 UP!)' : ''}`,
+      `守備: ${unit.def} ${gains.def ? '(+1 UP!)' : ''}`,
+      `魔防: ${unit.res} ${gains.res ? '(+1 UP!)' : ''}`
+    ];
+
+    const leftTxt = this.add.text(28, 56, statLines.slice(0, 3).join('\n'), {
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#4ade80',
+      lineSpacing: 10
+    });
+    const rightTxt = this.add.text(172, 56, statLines.slice(3).join('\n'), {
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#4ade80',
+      lineSpacing: 10
+    });
+
+    box.add([bg, title, leftTxt, rightTxt]);
+    this.modalLayer.add(box);
+
+    this.time.delayedCall(1750, () => {
+      box.destroy();
+      onComplete();
+    });
+  }
+
+  // ==========================================================================
+  // 10. Phase Management & Enemy AI Controller
+  // ==========================================================================
+  startEnemyPhase() {
+    this.phase = 'enemy';
+    this.state = 'ENEMY_PHASE';
+    this.selectedUnit = null;
+    this.clearHighlights();
+    this.modalLayer.removeAll(true);
+
+    // Reset player acted visual tint
+    this.units.forEach(u => {
+      u.acted = false;
+      this.updateUnitVisual(u);
+    });
+
+    this.phaseText.setText('ENEMY PHASE (敵軍フェイズ)');
+    this.phaseText.setColor('#f87171');
+
+    this.showPhaseBanner('ENEMY PHASE', '敵軍の行動中…', 0x991b1b, () => {
+      this.applyStartOfPhaseHealing('enemy', () => {
+        this.runEnemyAIQueue();
+      });
+    });
+  }
+
+  startPlayerPhase() {
+    this.turn += 1;
+    this.phase = 'player';
+    this.state = 'ANIMATING';
+
+    this.units.forEach(u => {
+      u.acted = false;
+      this.updateUnitVisual(u);
+    });
+
+    this.turnText.setText(`TURN ${this.turn}`);
+    this.phaseText.setText('PLAYER PHASE (自軍フェイズ)');
+    this.phaseText.setColor('#60a5fa');
+
+    this.showPhaseBanner('PLAYER PHASE', `TURN ${this.turn}`, 0x1d4ed8, () => {
+      this.applyStartOfPhaseHealing('player', () => {
+        this.state = 'IDLE';
+        this.refreshDangerZone();
+      });
+    });
+  }
+
+  applyStartOfPhaseHealing(faction, onComplete) {
+    const healUnits = this.units.filter(u => {
+      if (!u.alive || u.faction !== faction || u.hp >= u.maxHp) return false;
+      const t = TERRAIN[STAGE_MAP[u.y][u.x]];
+      return t.heal > 0;
+    });
+
+    if (healUnits.length === 0) {
+      onComplete();
+      return;
+    }
+
+    window.sfx.heal();
+    healUnits.forEach(u => {
+      const t = TERRAIN[STAGE_MAP[u.y][u.x]];
+      const amt = Math.max(1, Math.round(u.maxHp * t.heal));
+      u.hp = Math.min(u.maxHp, u.hp + amt);
+      this.updateUnitVisual(u);
+      this.spawnFloatingText(
+        u.container.x,
+        u.container.y - 20,
+        `${t.name}回復 +${amt}`,
+        '#4ade80'
+      );
+    });
+
+    this.time.delayedCall(600, onComplete);
+  }
+
+  runEnemyAIQueue() {
+    const enemies = this.units.filter(u => u.alive && u.faction === 'enemy' && !u.acted);
+    let idx = 0;
+
+    const processNextEnemy = () => {
+      if (this.state === 'GAME_OVER') return;
+      if (idx >= enemies.length) {
+        this.startPlayerPhase();
+        return;
+      }
+
+      const enemy = enemies[idx++];
+      if (!enemy.alive) {
+        processNextEnemy();
+        return;
+      }
+
+      this.updateCursor(enemy.x, enemy.y);
+      this.updateSidebar(enemy.x, enemy.y);
+
+      this.executeSingleEnemyAI(enemy, () => {
+        enemy.acted = true;
+        this.updateUnitVisual(enemy);
+        this.time.delayedCall(260, processNextEnemy);
+      });
+    };
+
+    processNextEnemy();
+  }
+
+  executeSingleEnemyAI(enemy, onDone) {
+    const reachableMap = this.getReachableTiles(enemy);
+    const weapon = WEAPONS[enemy.weapon];
+    const players = this.units.filter(u => u.alive && u.faction === 'player');
+
+    if (players.length === 0) {
+      onDone();
+      return;
+    }
+
+    // 1. Evaluate all (tile, targetPlayer) attack opportunities
+    let bestAction = null;
+
+    for (const [, node] of reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+
+      for (const p of players) {
+        const dist = Math.abs(node.x - p.x) + Math.abs(node.y - p.y);
+        if (dist >= weapon.minRange && dist <= weapon.maxRange) {
+          const forecast = calculateCombatForecast(enemy, p, { x: node.x, y: node.y }, { x: p.x, y: p.y });
+          const expectedDmg = forecast.initiator.dmg * forecast.initiator.attacks * (forecast.initiator.hit / 100);
+          const expectedCounter = forecast.target.canAttack
+            ? forecast.target.dmg * forecast.target.attacks * (forecast.target.hit / 100)
+            : 0;
+          const lethalBonus = (forecast.initiator.dmg * forecast.initiator.attacks >= p.hp) ? 50 : 0;
+          const terrainBonus = TERRAIN[STAGE_MAP[node.y][node.x]].def * 2;
+
+          const score = expectedDmg * 3 + lethalBonus + terrainBonus - expectedCounter;
+          if (!bestAction || score > bestAction.score) {
+            bestAction = {
+              destX: node.x,
+              destY: node.y,
+              target: p,
+              score
+            };
+          }
+        }
+      }
+    }
+
+    // If enemy can attack someone from a reachable tile:
+    if (bestAction) {
+      this.reachableMap = reachableMap;
+      this.moveUnitAlongPath(enemy, bestAction.destX, bestAction.destY, () => {
+        this.executeCombat(enemy, bestAction.target, onDone);
+      });
+      return;
+    }
+
+    // If stationary or guard AI and nobody is in range, stay put
+    if (enemy.aiType === 'stationary' || enemy.aiType === 'guard') {
+      onDone();
+      return;
+    }
+
+    // Otherwise, advance toward the nearest player unit using full-map Dijkstra distance
+    let nearestPlayer = players[0];
+    let minManhattan = 999;
+    players.forEach(p => {
+      const d = Math.abs(enemy.x - p.x) + Math.abs(enemy.y - p.y);
+      if (d < minManhattan) {
+        minManhattan = d;
+        nearestPlayer = p;
+      }
+    });
+
+    let bestMoveNode = { x: enemy.x, y: enemy.y };
+    let bestDist = minManhattan;
+
+    for (const [, node] of reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+      const d = Math.abs(node.x - nearestPlayer.x) + Math.abs(node.y - nearestPlayer.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestMoveNode = node;
+      }
+    }
+
+    this.reachableMap = reachableMap;
+    this.moveUnitAlongPath(enemy, bestMoveNode.x, bestMoveNode.y, onDone);
+  }
+
+  // ==========================================================================
+  // 11. Banners, Floating Text & Victory/Defeat Screen
+  // ==========================================================================
+  showPhaseBanner(mainTitle, subTitle, bgColor, onComplete) {
+    this.state = 'ANIMATING';
+    window.sfx.phaseChange(mainTitle.includes('PLAYER'));
+
+    const container = this.add.container(0, MAP_HEIGHT / 2 - 48);
+    const bar = this.add.rectangle(0, 0, MAP_WIDTH, 96, bgColor, 0.92).setOrigin(0, 0);
+    bar.setStrokeStyle(3, 0xffd166);
+
+    const t1 = this.add.text(MAP_WIDTH / 2, 22, mainTitle, {
+      fontSize: '30px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 4
+    }).setOrigin(0.5, 0);
+
+    const t2 = this.add.text(MAP_WIDTH / 2, 60, subTitle, {
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#fde047'
+    }).setOrigin(0.5, 0);
+
+    container.add([bar, t1, t2]);
+    container.setAlpha(0);
+    this.effectLayer.add(container);
+
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      duration: 240,
+      hold: 850,
+      yoyo: true,
+      onComplete: () => {
+        container.destroy();
+        if (onComplete) onComplete();
+      }
+    });
+  }
+
+  spawnFloatingText(x, y, message, color = '#ffffff') {
+    const txt = this.add.text(x, y, message, {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color,
+      stroke: '#000000',
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    this.effectLayer.add(txt);
+
+    this.tweens.add({
+      targets: txt,
+      y: y - 34,
+      alpha: 0,
+      duration: 850,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy()
+    });
+  }
+
+  showFloatingTip(message, duration = 1800) {
+    if (this.activeTip) this.activeTip.destroy();
+    const tip = this.add.text(MAP_WIDTH / 2, 26, message, {
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#fef08a',
+      backgroundColor: 'rgba(15, 23, 42, 0.92)',
+      padding: { x: 14, y: 8 }
+    }).setOrigin(0.5);
+    tip.setStroke('#000000', 2);
+    this.effectLayer.add(tip);
+    this.activeTip = tip;
+
+    this.tweens.add({
+      targets: tip,
+      alpha: 0,
+      delay: duration,
+      duration: 350,
+      onComplete: () => tip.destroy()
+    });
+  }
+
+  triggerVictory(reasonText) {
+    this.state = 'GAME_OVER';
+    window.sfx.victory();
+    this.showEndGameModal(true, '🏆 STAGE CLEAR! (勝利)', reasonText);
+  }
+
+  triggerDefeat(reasonText) {
+    this.state = 'GAME_OVER';
+    window.sfx.defeat();
+    this.showEndGameModal(false, '💀 GAME OVER (敗北)', reasonText);
+  }
+
+  showEndGameModal(isVictory, titleText, reasonText) {
+    this.modalLayer.removeAll(true);
+    this.clearHighlights();
+
+    const overlay = this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.65).setOrigin(0, 0);
+    const w = 480;
+    const h = 280;
+    const cx = Math.floor((MAP_WIDTH - w) / 2);
+    const cy = Math.floor((MAP_HEIGHT - h) / 2);
+
+    const panel = this.add.rectangle(cx, cy, w, h, 0x0f172a, 0.98).setOrigin(0, 0);
+    panel.setStrokeStyle(3, isVictory ? 0xffd166 : 0xef4444);
+
+    const title = this.add.text(cx + w / 2, cy + 28, titleText, {
+      fontSize: '26px',
+      fontStyle: 'bold',
+      color: isVictory ? '#ffd166' : '#f87171'
+    }).setOrigin(0.5, 0);
+
+    const sub = this.add.text(cx + w / 2, cy + 76, reasonText, {
+      fontSize: '16px',
+      color: '#f8fafc'
+    }).setOrigin(0.5, 0);
+
+    const stats = this.add.text(
+      cx + w / 2,
+      cy + 118,
+      `クリアターン数: ${this.turn} ターン\n生存味方ユニット: ${this.units.filter(u => u.alive && u.faction === 'player').length} / 4 名`,
+      {
+        fontSize: '14px',
+        color: '#93c5fd',
+        align: 'center',
+        lineSpacing: 8
+      }
+    ).setOrigin(0.5, 0);
+
+    const retryBtn = this.add.rectangle(cx + w / 2 - 110, cy + 198, 220, 48, 0x2563eb, 1).setOrigin(0, 0);
+    retryBtn.setStrokeStyle(2, 0xfef08a);
+    retryBtn.setInteractive({ useHandCursor: true });
+
+    const retryLbl = this.add.text(cx + w / 2, cy + 198 + 24, '🔄 もう一度プレイする', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    retryBtn.on('pointerdown', () => {
+      window.sfx.select();
+      this.scene.restart();
+    });
+
+    this.modalLayer.add([overlay, panel, title, sub, stats, retryBtn, retryLbl]);
+  }
+}
+
+// ============================================================================
+// Boot Phaser 3 Game
+// ============================================================================
+const config = {
+  type: Phaser.AUTO,
+  parent: 'game-container',
+  width: GAME_WIDTH,
+  height: GAME_HEIGHT,
+  backgroundColor: '#0f172a',
+  pixelArt: true,
+  scene: [SRPGScene]
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  new Phaser.Game(config);
+});
