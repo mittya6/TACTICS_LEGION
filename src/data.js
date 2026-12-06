@@ -1,6 +1,7 @@
 // ============================================================================
 // Game Data: Terrain, Weapons, Units, Map Layout & Combat Formulas
 // ============================================================================
+/* exported TILE_SIZE, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, SIDEBAR_WIDTH, GAME_WIDTH, GAME_HEIGHT, TERRAIN, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, getWeaponTriangle, computeOneSideStats, calculateCombatForecast */
 
 const TILE_SIZE = 64;
 const MAP_COLS = 12;

@@ -1,6 +1,7 @@
 // ============================================================================
 // Retro SRPG Sound Synthesizer (Web Audio API)
 // ============================================================================
+/* exported SoundManager */
 class SoundManager {
   constructor() {
     this.ctx = null;

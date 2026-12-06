@@ -1,0 +1,1 @@
+{"author":"","description":"EMBLEM OF PHASER - Phaser 3 tactical SRPG","devDependencies":{"@eslint/js":"^10.0.0","eslint":"^10.5.0","eslint-plugin-sonarjs":"^4.2.2","globals":"^16.0.0"},"engines":{"node":">=24"},"keywords":[],"license":"ISC","name":"tactics-legion","private":true,"scripts":{"lint":"eslint src","lint:fix":"eslint src --fix"},"type":"commonjs","version":"1.0.0"}

@@ -600,6 +600,24 @@ class SRPGScene extends Phaser.Scene {
   // 4. Pathfinding (Dijkstra) & Range Calculation
   // ==========================================================================
   /**
+   * Returns the move cost to enter (nx, ny) for `unit`, or null if the tile is impassable
+   * (out of bounds, blocked terrain, or occupied by an enemy unit).
+   */
+  getStepMoveCost(unit, nx, ny, ignoreEnemies) {
+    if (nx < 0 || nx >= MAP_COLS || ny < 0 || ny >= MAP_ROWS) return null;
+
+    const terrain = TERRAIN[STAGE_MAP[ny][nx]];
+    const moveCost = terrain.cost[unit.moveType] ?? 99;
+    if (moveCost >= 99) return null;
+
+    const occupant = this.getUnitAt(nx, ny);
+    // Cannot pass through enemy units
+    if (occupant && occupant.faction !== unit.faction && !ignoreEnemies) return null;
+
+    return moveCost;
+  }
+
+  /**
    * Computes all reachable tiles for `unit`.
    * Returns a Map of "x,y" -> { x, y, cost, parentKey }
    */
@@ -624,17 +642,8 @@ class SRPGScene extends Phaser.Scene {
       for (const { dx, dy } of dirs) {
         const nx = curr.x + dx;
         const ny = curr.y + dy;
-        if (nx < 0 || nx >= MAP_COLS || ny < 0 || ny >= MAP_ROWS) continue;
-
-        const terrain = TERRAIN[STAGE_MAP[ny][nx]];
-        const moveCost = terrain.cost[unit.moveType] ?? 99;
-        if (moveCost >= 99) continue;
-
-        const occupant = this.getUnitAt(nx, ny);
-        if (occupant && occupant.faction !== unit.faction && !ignoreEnemies) {
-          // Cannot pass through enemy units
-          continue;
-        }
+        const moveCost = this.getStepMoveCost(unit, nx, ny, ignoreEnemies);
+        if (moveCost === null) continue;
 
         const newCost = curr.cost + moveCost;
         if (newCost > unit.mov) continue;
@@ -653,13 +662,9 @@ class SRPGScene extends Phaser.Scene {
     }
 
     // Remove tiles occupied by other allied units (you can pass through allies, but cannot stop on them)
-    for (const [key, node] of visited.entries()) {
+    for (const node of visited.values()) {
       const occ = this.getUnitAt(node.x, node.y);
-      if (occ && occ.id !== unit.id) {
-        node.occupiedByAlly = true;
-      } else {
-        node.occupiedByAlly = false;
-      }
+      node.occupiedByAlly = Boolean(occ && occ.id !== unit.id);
     }
 
     return visited;
@@ -680,6 +685,23 @@ class SRPGScene extends Phaser.Scene {
   }
 
   /**
+   * Adds every in-bounds tile within weapon range of `node` to `attackSet`
+   */
+  addAttackTilesAround(attackSet, node, weapon) {
+    for (let dy = -weapon.maxRange; dy <= weapon.maxRange; dy++) {
+      for (let dx = -weapon.maxRange; dx <= weapon.maxRange; dx++) {
+        const dist = Math.abs(dx) + Math.abs(dy);
+        if (dist < weapon.minRange || dist > weapon.maxRange) continue;
+        const ax = node.x + dx;
+        const ay = node.y + dy;
+        if (ax >= 0 && ax < MAP_COLS && ay >= 0 && ay < MAP_ROWS) {
+          attackSet.add(`${ax},${ay}`);
+        }
+      }
+    }
+  }
+
+  /**
    * Returns all attackable tile coordinates Set("x,y") from a given reachableMap
    */
   getAttackableTilesFromReachable(unit, reachableMap) {
@@ -688,17 +710,7 @@ class SRPGScene extends Phaser.Scene {
 
     for (const [, node] of reachableMap.entries()) {
       if (node.occupiedByAlly) continue;
-      for (let dy = -weapon.maxRange; dy <= weapon.maxRange; dy++) {
-        for (let dx = -weapon.maxRange; dx <= weapon.maxRange; dx++) {
-          const dist = Math.abs(dx) + Math.abs(dy);
-          if (dist < weapon.minRange || dist > weapon.maxRange) continue;
-          const ax = node.x + dx;
-          const ay = node.y + dy;
-          if (ax >= 0 && ax < MAP_COLS && ay >= 0 && ay < MAP_ROWS) {
-            attackSet.add(`${ax},${ay}`);
-          }
-        }
-      }
+      this.addAttackTilesAround(attackSet, node, weapon);
     }
     return attackSet;
   }
@@ -729,7 +741,7 @@ class SRPGScene extends Phaser.Scene {
     this.attackableSet = this.getAttackableTilesFromReachable(unit, this.reachableMap);
 
     // Draw Blue Reachable Tiles
-    for (const [key, node] of this.reachableMap.entries()) {
+    for (const node of this.reachableMap.values()) {
       if (node.occupiedByAlly) continue;
       const rect = this.add.rectangle(
         node.x * TILE_SIZE + 2,
@@ -886,78 +898,87 @@ class SRPGScene extends Phaser.Scene {
 
   handleTileClick(tx, ty) {
     if (this.state === 'IDLE') {
-      const clickedUnit = this.getUnitAt(tx, ty);
-      if (clickedUnit && clickedUnit.faction === 'player' && !clickedUnit.acted) {
-        window.sfx.select();
-        this.selectedUnit = clickedUnit;
-        this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
-        this.state = 'UNIT_SELECTED';
-        this.showUnitRanges(clickedUnit);
-        this.updateSidebar(tx, ty);
-      } else if (clickedUnit && clickedUnit.faction === 'enemy') {
-        window.sfx.cursor();
-        // Toggle individual enemy threat range inspection
-        this.inspectedEnemy = (this.inspectedEnemy === clickedUnit) ? null : clickedUnit;
-        this.refreshDangerZone();
-        this.updateSidebar(tx, ty);
-      } else {
-        window.sfx.cursor();
-        this.inspectedEnemy = null;
-        this.refreshDangerZone();
-        this.updateSidebar(tx, ty);
-      }
+      this.handleIdleClick(tx, ty);
+    } else if (this.state === 'UNIT_SELECTED') {
+      this.handleUnitSelectedClick(tx, ty);
+    } else if (this.state === 'SELECT_TARGET') {
+      this.handleSelectTargetClick(tx, ty);
+    }
+  }
+
+  /** IDLE state: select a friendly unit, or inspect an enemy / clear inspection */
+  handleIdleClick(tx, ty) {
+    const clickedUnit = this.getUnitAt(tx, ty);
+    if (clickedUnit && clickedUnit.faction === 'player' && !clickedUnit.acted) {
+      window.sfx.select();
+      this.selectedUnit = clickedUnit;
+      this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
+      this.state = 'UNIT_SELECTED';
+      this.showUnitRanges(clickedUnit);
+      this.updateSidebar(tx, ty);
       return;
     }
 
-    if (this.state === 'UNIT_SELECTED') {
-      const unit = this.selectedUnit;
-      const key = `${tx},${ty}`;
-      const clickedUnit = this.getUnitAt(tx, ty);
+    window.sfx.cursor();
+    if (clickedUnit && clickedUnit.faction === 'enemy') {
+      // Toggle individual enemy threat range inspection
+      this.inspectedEnemy = (this.inspectedEnemy === clickedUnit) ? null : clickedUnit;
+    } else {
+      this.inspectedEnemy = null;
+    }
+    this.refreshDangerZone();
+    this.updateSidebar(tx, ty);
+  }
 
-      // 1) Did the player click directly on an enemy that can be attacked from a reachable tile?
-      if (clickedUnit && clickedUnit.faction === 'enemy' && this.attackableSet.has(key)) {
-        const bestTile = this.findBestAttackTileForPlayer(unit, clickedUnit);
-        if (bestTile) {
-          window.sfx.select();
-          this.moveUnitAlongPath(unit, bestTile.x, bestTile.y, () => {
-            this.openBattleForecast(unit, clickedUnit);
-          });
-          return;
-        }
-      }
+  /** UNIT_SELECTED state: attack an enemy, switch selection, move, or cancel */
+  handleUnitSelectedClick(tx, ty) {
+    const unit = this.selectedUnit;
+    const key = `${tx},${ty}`;
+    const clickedUnit = this.getUnitAt(tx, ty);
 
-      // 2) Did the player click on another un-acted friendly unit to switch selection?
-      if (clickedUnit && clickedUnit.faction === 'player' && clickedUnit.id !== unit.id && !clickedUnit.acted) {
+    // 1) Did the player click directly on an enemy that can be attacked from a reachable tile?
+    if (clickedUnit && clickedUnit.faction === 'enemy' && this.attackableSet.has(key)) {
+      const bestTile = this.findBestAttackTileForPlayer(unit, clickedUnit);
+      if (bestTile) {
         window.sfx.select();
-        this.selectedUnit = clickedUnit;
-        this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
-        this.showUnitRanges(clickedUnit);
-        this.updateSidebar(tx, ty);
+        this.moveUnitAlongPath(unit, bestTile.x, bestTile.y, () => {
+          this.openBattleForecast(unit, clickedUnit);
+        });
         return;
       }
+    }
 
-      // 3) Did the player click a valid reachable destination tile?
-      const node = this.reachableMap.get(key);
-      if (node && !node.occupiedByAlly) {
-        window.sfx.select();
-        this.moveUnitAlongPath(unit, tx, ty, () => {
-          this.openActionMenu(unit);
-        });
-      } else {
-        this.handleCancel();
-      }
+    // 2) Did the player click on another un-acted friendly unit to switch selection?
+    if (clickedUnit && clickedUnit.faction === 'player' && clickedUnit.id !== unit.id && !clickedUnit.acted) {
+      window.sfx.select();
+      this.selectedUnit = clickedUnit;
+      this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
+      this.showUnitRanges(clickedUnit);
+      this.updateSidebar(tx, ty);
       return;
     }
 
-    if (this.state === 'SELECT_TARGET') {
-      const target = this.getUnitAt(tx, ty);
-      if (target && target.faction === 'enemy' && this.validTargets.includes(target)) {
-        window.sfx.select();
-        this.openBattleForecast(this.selectedUnit, target);
-      } else {
-        window.sfx.cancel();
-        this.openActionMenu(this.selectedUnit);
-      }
+    // 3) Did the player click a valid reachable destination tile?
+    const node = this.reachableMap.get(key);
+    if (node && !node.occupiedByAlly) {
+      window.sfx.select();
+      this.moveUnitAlongPath(unit, tx, ty, () => {
+        this.openActionMenu(unit);
+      });
+    } else {
+      this.handleCancel();
+    }
+  }
+
+  /** SELECT_TARGET state: open the forecast for a valid enemy, otherwise back to the action menu */
+  handleSelectTargetClick(tx, ty) {
+    const target = this.getUnitAt(tx, ty);
+    if (target && target.faction === 'enemy' && this.validTargets.includes(target)) {
+      window.sfx.select();
+      this.openBattleForecast(this.selectedUnit, target);
+    } else {
+      window.sfx.cancel();
+      this.openActionMenu(this.selectedUnit);
     }
   }
 
@@ -1246,15 +1267,23 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   // 8. Battle Forecast Modal (戦闘予測ウィンドウ)
   // ==========================================================================
-  openBattleForecast(attacker, defender) {
-    this.state = 'BATTLE_FORECAST';
-    this.modalLayer.removeAll(true);
+  /** Returns the advantage/disadvantage label for a weapon-triangle state */
+  getTriangleSymbol(state) {
+    if (state === 'advantage') return '🔼有利!';
+    if (state === 'disadvantage') return '🔽不利';
+    return '';
+  }
 
-    const forecast = calculateCombatForecast(attacker, defender);
-    const attW = WEAPONS[attacker.weapon];
-    const defW = WEAPONS[defender.weapon];
+  /** Formats the damage cell of the forecast; `noAttackText` is shown when the side cannot attack */
+  formatForecastDamage(side, noAttackText) {
+    if (!side.canAttack) return noAttackText;
+    return `${side.dmg}${side.attacks === 2 ? ' ×2' : ''}${side.effective ? ' 特效!' : ''}`;
+  }
 
-    // 全弾命中・必殺なしと仮定した戦闘後HP（実戦闘と同じ攻撃順、どちらかが倒れた時点で終了）
+  /**
+   * 全弾命中・必殺なしと仮定した戦闘後HP（実戦闘と同じ攻撃順、どちらかが倒れた時点で終了）
+   */
+  predictHpAfterBattle(attacker, defender, forecast) {
     const strikeOrder = [];
     if (forecast.initiator.canAttack) strikeOrder.push('init');
     if (forecast.target.canAttack) strikeOrder.push('targ');
@@ -1267,6 +1296,18 @@ class SRPGScene extends Phaser.Scene {
       if (s === 'init') defHpAfter = Math.max(0, defHpAfter - forecast.initiator.dmg);
       else attHpAfter = Math.max(0, attHpAfter - forecast.target.dmg);
     }
+    return { attHpAfter, defHpAfter };
+  }
+
+  openBattleForecast(attacker, defender) {
+    this.state = 'BATTLE_FORECAST';
+    this.modalLayer.removeAll(true);
+
+    const forecast = calculateCombatForecast(attacker, defender);
+    const attW = WEAPONS[attacker.weapon];
+    const defW = WEAPONS[defender.weapon];
+
+    const { attHpAfter, defHpAfter } = this.predictHpAfterBattle(attacker, defender, forecast);
 
     const w = 440;
     const h = 335;
@@ -1291,12 +1332,6 @@ class SRPGScene extends Phaser.Scene {
     rightBox.setStrokeStyle(1, 0xf87171);
     this.modalLayer.add([leftBox, rightBox]);
 
-    const triSymbol = (state) => {
-      if (state === 'advantage') return '🔼有利!';
-      if (state === 'disadvantage') return '🔽不利';
-      return '';
-    };
-
     // Attacker Header
     const attHeader = this.add.text(cx + 103, cy + 54, `${attacker.name} (${attacker.className})`, {
       fontSize: '14px',
@@ -1306,7 +1341,7 @@ class SRPGScene extends Phaser.Scene {
     const attWeaponTxt = this.add.text(
       cx + 103,
       cy + 76,
-      `${attW.icon}${attW.name} ${triSymbol(forecast.initiator.triangle)}`,
+      `${attW.icon}${attW.name} ${this.getTriangleSymbol(forecast.initiator.triangle)}`,
       { fontSize: '12px', color: '#fde047' }
     ).setOrigin(0.5, 0);
 
@@ -1319,7 +1354,7 @@ class SRPGScene extends Phaser.Scene {
     const defWeaponTxt = this.add.text(
       cx + w - 103,
       cy + 76,
-      `${defW.icon}${defW.name} ${triSymbol(forecast.target.triangle)}`,
+      `${defW.icon}${defW.name} ${this.getTriangleSymbol(forecast.target.triangle)}`,
       { fontSize: '12px', color: '#fde047' }
     ).setOrigin(0.5, 0);
 
@@ -1334,12 +1369,8 @@ class SRPGScene extends Phaser.Scene {
       },
       {
         label: 'ダメージ',
-        attVal: forecast.initiator.canAttack
-          ? `${forecast.initiator.dmg}${forecast.initiator.attacks === 2 ? ' ×2' : ''}${forecast.initiator.effective ? ' 特效!' : ''}`
-          : 'ー',
-        defVal: forecast.target.canAttack
-          ? `${forecast.target.dmg}${forecast.target.attacks === 2 ? ' ×2' : ''}${forecast.target.effective ? ' 特效!' : ''}`
-          : '反撃不可'
+        attVal: this.formatForecastDamage(forecast.initiator, 'ー'),
+        defVal: this.formatForecastDamage(forecast.target, '反撃不可')
       },
       {
         label: '命中',
@@ -1884,9 +1915,66 @@ class SRPGScene extends Phaser.Scene {
     return dist;
   }
 
+  /**
+   * Scores every (reachable tile, player target) attack option for `enemy`
+   * and returns the best { destX, destY, target, score }, or null if none is in range.
+   */
+  findBestEnemyAttackAction(enemy, reachableMap, players) {
+    const weapon = WEAPONS[enemy.weapon];
+    let bestAction = null;
+
+    for (const [, node] of reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+
+      for (const p of players) {
+        const dist = Math.abs(node.x - p.x) + Math.abs(node.y - p.y);
+        if (dist < weapon.minRange || dist > weapon.maxRange) continue;
+
+        const score = this.scoreEnemyAttack(enemy, p, node);
+        if (!bestAction || score > bestAction.score) {
+          bestAction = {
+            destX: node.x,
+            destY: node.y,
+            target: p,
+            score
+          };
+        }
+      }
+    }
+    return bestAction;
+  }
+
+  /** Score for `enemy` attacking player `p` from tile `node` (damage, lethal, terrain, minus counter) */
+  scoreEnemyAttack(enemy, p, node) {
+    const forecast = calculateCombatForecast(enemy, p, { x: node.x, y: node.y }, { x: p.x, y: p.y });
+    const expectedDmg = forecast.initiator.dmg * forecast.initiator.attacks * (forecast.initiator.hit / 100);
+    const expectedCounter = forecast.target.canAttack
+      ? forecast.target.dmg * forecast.target.attacks * (forecast.target.hit / 100)
+      : 0;
+    const lethalBonus = (forecast.initiator.dmg * forecast.initiator.attacks >= p.hp) ? 50 : 0;
+    const terrainBonus = TERRAIN[STAGE_MAP[node.y][node.x]].def * 2;
+
+    return expectedDmg * 3 + lethalBonus + terrainBonus - expectedCounter;
+  }
+
+  /** Among reachable tiles, picks the one with the smallest distance in `distMap` (stays put if none is closer) */
+  findBestAdvanceNode(enemy, reachableMap, distMap) {
+    let bestMoveNode = { x: enemy.x, y: enemy.y };
+    let bestDist = distMap.get(`${enemy.x},${enemy.y}`) ?? Infinity;
+
+    for (const [key, node] of reachableMap.entries()) {
+      if (node.occupiedByAlly) continue;
+      const d = distMap.get(key) ?? Infinity;
+      if (d < bestDist) {
+        bestDist = d;
+        bestMoveNode = node;
+      }
+    }
+    return bestMoveNode;
+  }
+
   executeSingleEnemyAI(enemy, onDone) {
     const reachableMap = this.getReachableTiles(enemy);
-    const weapon = WEAPONS[enemy.weapon];
     const players = this.units.filter(u => u.alive && u.faction === 'player');
 
     if (players.length === 0) {
@@ -1895,34 +1983,7 @@ class SRPGScene extends Phaser.Scene {
     }
 
     // 1. Evaluate all (tile, targetPlayer) attack opportunities
-    let bestAction = null;
-
-    for (const [, node] of reachableMap.entries()) {
-      if (node.occupiedByAlly) continue;
-
-      for (const p of players) {
-        const dist = Math.abs(node.x - p.x) + Math.abs(node.y - p.y);
-        if (dist >= weapon.minRange && dist <= weapon.maxRange) {
-          const forecast = calculateCombatForecast(enemy, p, { x: node.x, y: node.y }, { x: p.x, y: p.y });
-          const expectedDmg = forecast.initiator.dmg * forecast.initiator.attacks * (forecast.initiator.hit / 100);
-          const expectedCounter = forecast.target.canAttack
-            ? forecast.target.dmg * forecast.target.attacks * (forecast.target.hit / 100)
-            : 0;
-          const lethalBonus = (forecast.initiator.dmg * forecast.initiator.attacks >= p.hp) ? 50 : 0;
-          const terrainBonus = TERRAIN[STAGE_MAP[node.y][node.x]].def * 2;
-
-          const score = expectedDmg * 3 + lethalBonus + terrainBonus - expectedCounter;
-          if (!bestAction || score > bestAction.score) {
-            bestAction = {
-              destX: node.x,
-              destY: node.y,
-              target: p,
-              score
-            };
-          }
-        }
-      }
-    }
+    const bestAction = this.findBestEnemyAttackAction(enemy, reachableMap, players);
 
     // If enemy can attack someone from a reachable tile:
     if (bestAction) {
@@ -1943,17 +2004,7 @@ class SRPGScene extends Phaser.Scene {
     // with the smallest terrain-cost Dijkstra distance (full map) to the nearest player
     const distMap = this.computeDistanceToPlayers(enemy, players);
 
-    let bestMoveNode = { x: enemy.x, y: enemy.y };
-    let bestDist = distMap.get(`${enemy.x},${enemy.y}`) ?? Infinity;
-
-    for (const [key, node] of reachableMap.entries()) {
-      if (node.occupiedByAlly) continue;
-      const d = distMap.get(key) ?? Infinity;
-      if (d < bestDist) {
-        bestDist = d;
-        bestMoveNode = node;
-      }
-    }
+    const bestMoveNode = this.findBestAdvanceNode(enemy, reachableMap, distMap);
 
     this.reachableMap = reachableMap;
     this.moveUnitAlongPath(enemy, bestMoveNode.x, bestMoveNode.y, onDone);
