@@ -540,7 +540,11 @@ class SRPGScene extends Phaser.Scene {
 
     bg.on('pointerover', () => bg.setAlpha(0.85));
     bg.on('pointerout', () => bg.setAlpha(1));
-    bg.on('pointerdown', onClick);
+    bg.on('pointerdown', (pointer, lx, ly, event) => {
+      // 左ボタンのみ発火（右クリックはグローバルのキャンセル処理に任せる）
+      if (!pointer.leftButtonDown()) return;
+      onClick(pointer, lx, ly, event);
+    });
 
     container.add([bg, label]);
     this.uiLayer.add(container);
@@ -869,7 +873,11 @@ class SRPGScene extends Phaser.Scene {
       this.clearHighlights();
       this.state = 'IDLE';
       this.updateSidebar(this.cursorX, this.cursorY);
-    } else if (this.state === 'ACTION_MENU' || this.state === 'SELECT_TARGET' || this.state === 'BATTLE_FORECAST') {
+    } else if (this.state === 'SELECT_TARGET' || this.state === 'BATTLE_FORECAST') {
+      // spec §4: 対象選択・戦闘予測 → 右クリック/ESC で行動メニューへ戻る
+      window.sfx.cancel();
+      this.openActionMenu(this.selectedUnit);
+    } else if (this.state === 'ACTION_MENU') {
       window.sfx.cancel();
       this.modalLayer.removeAll(true);
       this.revertUnitMove();
@@ -1168,6 +1176,7 @@ class SRPGScene extends Phaser.Scene {
       btnBg.on('pointerover', () => btnBg.setAlpha(0.85));
       btnBg.on('pointerout', () => btnBg.setAlpha(1));
       btnBg.on('pointerdown', (pointer, lx, ly, event) => {
+        if (!pointer.leftButtonDown()) return;
         event.stopPropagation();
         b.action();
       });
@@ -1219,6 +1228,10 @@ class SRPGScene extends Phaser.Scene {
     this.refreshDangerZone();
     this.updateSidebar(unit.x, unit.y);
 
+    this.checkAutoEndTurn();
+  }
+
+  checkAutoEndTurn() {
     // Check if all player units have acted -> Auto end turn after brief pause
     const remaining = this.units.filter(u => u.alive && u.faction === 'player' && !u.acted);
     if (remaining.length === 0) {
@@ -1241,8 +1254,22 @@ class SRPGScene extends Phaser.Scene {
     const attW = WEAPONS[attacker.weapon];
     const defW = WEAPONS[defender.weapon];
 
+    // 全弾命中・必殺なしと仮定した戦闘後HP（実戦闘と同じ攻撃順、どちらかが倒れた時点で終了）
+    const strikeOrder = [];
+    if (forecast.initiator.canAttack) strikeOrder.push('init');
+    if (forecast.target.canAttack) strikeOrder.push('targ');
+    if (forecast.initiator.canAttack && forecast.initiator.attacks === 2) strikeOrder.push('init');
+    if (forecast.target.canAttack && forecast.target.attacks === 2) strikeOrder.push('targ');
+    let attHpAfter = attacker.hp;
+    let defHpAfter = defender.hp;
+    for (const s of strikeOrder) {
+      if (attHpAfter <= 0 || defHpAfter <= 0) break;
+      if (s === 'init') defHpAfter = Math.max(0, defHpAfter - forecast.initiator.dmg);
+      else attHpAfter = Math.max(0, attHpAfter - forecast.target.dmg);
+    }
+
     const w = 440;
-    const h = 310;
+    const h = 335;
     const cx = Math.floor((MAP_WIDTH - w) / 2);
     const cy = Math.floor((MAP_HEIGHT - h) / 2);
 
@@ -1258,9 +1285,9 @@ class SRPGScene extends Phaser.Scene {
     this.modalLayer.add(title);
 
     // Left Column (Attacker - Blue) & Right Column (Defender - Red)
-    const leftBox = this.add.rectangle(cx + 16, cy + 46, 175, 195, 0x1e3a8a, 0.6).setOrigin(0, 0);
+    const leftBox = this.add.rectangle(cx + 16, cy + 46, 175, 220, 0x1e3a8a, 0.6).setOrigin(0, 0);
     leftBox.setStrokeStyle(1, 0x60a5fa);
-    const rightBox = this.add.rectangle(cx + w - 191, cy + 46, 175, 195, 0x7f1d1d, 0.6).setOrigin(0, 0);
+    const rightBox = this.add.rectangle(cx + w - 191, cy + 46, 175, 220, 0x7f1d1d, 0.6).setOrigin(0, 0);
     rightBox.setStrokeStyle(1, 0xf87171);
     this.modalLayer.add([leftBox, rightBox]);
 
@@ -1298,7 +1325,7 @@ class SRPGScene extends Phaser.Scene {
 
     this.modalLayer.add([attHeader, attWeaponTxt, defHeader, defWeaponTxt]);
 
-    // Center Labels (HP, 威力, 命中, 必殺)
+    // Center Labels (HP, ダメージ, 命中, 必殺, 撃破, 戦闘後HP)
     const rows = [
       {
         label: 'ＨＰ',
@@ -1306,7 +1333,7 @@ class SRPGScene extends Phaser.Scene {
         defVal: `${defender.hp}`
       },
       {
-        label: '威力',
+        label: 'ダメージ',
         attVal: forecast.initiator.canAttack
           ? `${forecast.initiator.dmg}${forecast.initiator.attacks === 2 ? ' ×2' : ''}${forecast.initiator.effective ? ' 特效!' : ''}`
           : 'ー',
@@ -1323,17 +1350,28 @@ class SRPGScene extends Phaser.Scene {
         label: '必殺',
         attVal: forecast.initiator.canAttack ? `${forecast.initiator.crit}%` : 'ー',
         defVal: forecast.target.canAttack ? `${forecast.target.crit}%` : 'ー'
+      },
+      {
+        // 各側が「相手を倒せるか」（全弾命中時）
+        label: '撃破',
+        attVal: defHpAfter <= 0 ? '撃破可!' : 'ー',
+        defVal: attHpAfter <= 0 ? '撃破可!' : 'ー'
+      },
+      {
+        label: '残HP',
+        attVal: `${attHpAfter}`,
+        defVal: `${defHpAfter}`
       }
     ];
 
     rows.forEach((r, idx) => {
-      const ry = cy + 108 + idx * 32;
+      const ry = cy + 104 + idx * 26;
       const midLbl = this.add.text(cx + w / 2, ry, r.label, {
         fontSize: '13px',
         fontStyle: 'bold',
         color: '#cbd5e1',
         backgroundColor: '#1e293b',
-        padding: { x: 8, y: 2 }
+        padding: { x: 4, y: 2 }
       }).setOrigin(0.5, 0);
 
       const aTxt = this.add.text(cx + 103, ry, r.attVal, {
@@ -1352,16 +1390,17 @@ class SRPGScene extends Phaser.Scene {
     });
 
     // Confirm Attack & Cancel Buttons
-    const startBtn = this.add.rectangle(cx + 45, cy + 252, 165, 42, 0xdc2626, 1).setOrigin(0, 0);
+    const startBtn = this.add.rectangle(cx + 45, cy + 277, 165, 42, 0xdc2626, 1).setOrigin(0, 0);
     startBtn.setStrokeStyle(2, 0xfef08a);
     startBtn.setInteractive({ useHandCursor: true });
-    const startLbl = this.add.text(cx + 45 + 82.5, cy + 252 + 21, '⚔️ 戦闘開始！', {
+    const startLbl = this.add.text(cx + 45 + 82.5, cy + 277 + 21, '⚔️ 戦闘開始！', {
       fontSize: '15px',
       fontStyle: 'bold',
       color: '#ffffff'
     }).setOrigin(0.5);
 
     startBtn.on('pointerdown', (p, lx, ly, ev) => {
+      if (!p.leftButtonDown()) return;
       ev.stopPropagation();
       window.sfx.select();
       this.modalLayer.removeAll(true);
@@ -1371,22 +1410,26 @@ class SRPGScene extends Phaser.Scene {
         if (attacker.alive) {
           this.finishUnitAction(attacker);
         } else {
+          // 反撃で倒れた場合も行動完了として自動ターン終了の判定を行う
           this.selectedUnit = null;
+          this.originalPos = null;
           this.state = 'IDLE';
+          this.checkAutoEndTurn();
         }
       });
     });
 
-    const backBtn = this.add.rectangle(cx + 230, cy + 252, 165, 42, 0x475569, 1).setOrigin(0, 0);
+    const backBtn = this.add.rectangle(cx + 230, cy + 277, 165, 42, 0x475569, 1).setOrigin(0, 0);
     backBtn.setStrokeStyle(1, 0xcbd5e1);
     backBtn.setInteractive({ useHandCursor: true });
-    const backLbl = this.add.text(cx + 230 + 82.5, cy + 252 + 21, '↩️ やめる', {
+    const backLbl = this.add.text(cx + 230 + 82.5, cy + 277 + 21, '↩️ やめる', {
       fontSize: '14px',
       fontStyle: 'bold',
       color: '#ffffff'
     }).setOrigin(0.5);
 
     backBtn.on('pointerdown', (p, lx, ly, ev) => {
+      if (!p.leftButtonDown()) return;
       ev.stopPropagation();
       window.sfx.cancel();
       this.openActionMenu(attacker);
@@ -1804,6 +1847,43 @@ class SRPGScene extends Phaser.Scene {
     processNextEnemy();
   }
 
+  /**
+   * Multi-source Dijkstra from all player tiles over the full map (ignores mov limit and units).
+   * Returns Map "x,y" -> terrain-cost distance from that tile to the nearest player,
+   * using `unit`'s movement-type costs (cost of entering each tile on the way).
+   */
+  computeDistanceToPlayers(unit, players) {
+    const dist = new Map();
+    const queue = [];
+    players.forEach(p => {
+      dist.set(`${p.x},${p.y}`, 0);
+      queue.push({ x: p.x, y: p.y, cost: 0 });
+    });
+    const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+    while (queue.length > 0) {
+      queue.sort((a, b) => a.cost - b.cost);
+      const curr = queue.shift();
+      if (curr.cost > dist.get(`${curr.x},${curr.y}`)) continue;
+
+      // Moving from a neighbour into `curr` costs curr's entry cost
+      const enterCost = TERRAIN[STAGE_MAP[curr.y][curr.x]].cost[unit.moveType] ?? 99;
+      for (const [dx, dy] of dirs) {
+        const nx = curr.x + dx;
+        const ny = curr.y + dy;
+        if (nx < 0 || nx >= MAP_COLS || ny < 0 || ny >= MAP_ROWS) continue;
+        if (enterCost >= 99) continue;
+        const newCost = curr.cost + enterCost;
+        const nKey = `${nx},${ny}`;
+        if (!dist.has(nKey) || dist.get(nKey) > newCost) {
+          dist.set(nKey, newCost);
+          queue.push({ x: nx, y: ny, cost: newCost });
+        }
+      }
+    }
+    return dist;
+  }
+
   executeSingleEnemyAI(enemy, onDone) {
     const reachableMap = this.getReachableTiles(enemy);
     const weapon = WEAPONS[enemy.weapon];
@@ -1859,23 +1939,16 @@ class SRPGScene extends Phaser.Scene {
       return;
     }
 
-    // Otherwise, advance toward the nearest player unit using full-map Dijkstra distance
-    let nearestPlayer = players[0];
-    let minManhattan = 999;
-    players.forEach(p => {
-      const d = Math.abs(enemy.x - p.x) + Math.abs(enemy.y - p.y);
-      if (d < minManhattan) {
-        minManhattan = d;
-        nearestPlayer = p;
-      }
-    });
+    // Otherwise, advance toward the player units: among reachable tiles, pick the one
+    // with the smallest terrain-cost Dijkstra distance (full map) to the nearest player
+    const distMap = this.computeDistanceToPlayers(enemy, players);
 
     let bestMoveNode = { x: enemy.x, y: enemy.y };
-    let bestDist = minManhattan;
+    let bestDist = distMap.get(`${enemy.x},${enemy.y}`) ?? Infinity;
 
-    for (const [, node] of reachableMap.entries()) {
+    for (const [key, node] of reachableMap.entries()) {
       if (node.occupiedByAlly) continue;
-      const d = Math.abs(node.x - nearestPlayer.x) + Math.abs(node.y - nearestPlayer.y);
+      const d = distMap.get(key) ?? Infinity;
       if (d < bestDist) {
         bestDist = d;
         bestMoveNode = node;
