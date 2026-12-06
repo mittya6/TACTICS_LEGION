@@ -2050,6 +2050,40 @@ const config = {
   scene: [SRPGScene]
 };
 
-window.addEventListener('DOMContentLoaded', () => {
+// Load static data (data/*.json) over HTTP before starting the game
+async function loadGameData() {
+  const fetchJson = async path => {
+    const res = await fetch(path);
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    return res.json();
+  };
+  const [maps, weapons, characters] = await Promise.all([
+    fetchJson('data/maps.json'),
+    fetchJson('data/weapons.json'),
+    fetchJson('data/characters.json')
+  ]);
+  TERRAIN = maps.terrain;
+  STAGE_MAP = maps.stageMap;
+  GATE_POS = maps.gatePos;
+  WEAPONS = weapons;
+  CHARACTER_SPRITESHEETS = characters.spritesheets;
+  INITIAL_UNITS = characters.units;
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  const container = document.getElementById('game-container');
+  const status = document.createElement('div');
+  status.style.cssText = `width:${GAME_WIDTH}px;max-width:98vw;height:${GAME_HEIGHT}px;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#f0f4f8;font-size:16px;`;
+  status.textContent = 'データを読み込み中...';
+  container.appendChild(status);
+  try {
+    await loadGameData();
+  } catch (err) {
+    console.error(err);
+    status.style.color = '#ff8a8a';
+    status.textContent = `データの読み込みに失敗しました（${err.message}）。file:// ではなく HTTP サーバー経由で開いてください。`;
+    return;
+  }
+  container.removeChild(status);
   new Phaser.Game(config);
 });

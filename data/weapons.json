@@ -1,0 +1,119 @@
+{
+  "rapier": {
+    "id": "rapier",
+    "name": "レイピア",
+    "type": "sword",
+    "icon": "⚔️",
+    "mt": 7,
+    "hit": 95,
+    "crit": 10,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [
+      "armor",
+      "cavalry"
+    ],
+    "desc": "王家に伝わる細剣。重装・騎馬に特效！"
+  },
+  "iron_sword": {
+    "id": "iron_sword",
+    "name": "鉄の剣",
+    "type": "sword",
+    "icon": "🗡️",
+    "mt": 5,
+    "hit": 90,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [],
+    "desc": "命中率が高く扱いやすい標準的な剣。"
+  },
+  "iron_lance": {
+    "id": "iron_lance",
+    "name": "鉄の槍",
+    "type": "lance",
+    "icon": "🔱",
+    "mt": 7,
+    "hit": 80,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [],
+    "desc": "威力と命中のバランスに優れた槍。"
+  },
+  "slim_lance": {
+    "id": "slim_lance",
+    "name": "細身の槍",
+    "type": "lance",
+    "icon": "🔱",
+    "mt": 5,
+    "hit": 90,
+    "crit": 10,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [],
+    "desc": "軽量で命中と必殺率が高い天馬騎士向けの槍。"
+  },
+  "iron_axe": {
+    "id": "iron_axe",
+    "name": "鉄の斧",
+    "type": "axe",
+    "icon": "🪓",
+    "mt": 8,
+    "hit": 75,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [],
+    "desc": "高い威力を誇るが命中率がやや低い斧。"
+  },
+  "hand_axe": {
+    "id": "hand_axe",
+    "name": "手斧",
+    "type": "axe",
+    "icon": "🪓",
+    "mt": 7,
+    "hit": 70,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 2,
+    "isMagic": false,
+    "effective": [],
+    "desc": "投擲により間接攻撃も可能な斧（射程1〜2）。"
+  },
+  "iron_bow": {
+    "id": "iron_bow",
+    "name": "鉄の弓",
+    "type": "bow",
+    "icon": "🏹",
+    "mt": 6,
+    "hit": 85,
+    "crit": 5,
+    "minRange": 2,
+    "maxRange": 2,
+    "isMagic": false,
+    "effective": [
+      "flier"
+    ],
+    "desc": "離れた敵を射抜く弓（射程2）。飛行ユニットに特效！"
+  },
+  "fire": {
+    "id": "fire",
+    "name": "ファイアー",
+    "type": "magic",
+    "icon": "🔥",
+    "mt": 6,
+    "hit": 90,
+    "crit": 5,
+    "minRange": 1,
+    "maxRange": 2,
+    "isMagic": true,
+    "effective": [],
+    "desc": "炎の魔道書（射程1〜2）。敵の魔防でダメージ計算し地形回避を無視。"
+  }
+}

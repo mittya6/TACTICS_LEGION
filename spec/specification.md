@@ -25,9 +25,13 @@ sandbox-three.js/
 │       ├── enemy_archer.png# アーチャー（帝国弓兵）
 │       ├── enemy_armor.png # アーマーナイト（重装歩兵）
 │       └── enemy_boss.png  # ジェネラル（敵将ガルド）
+├── data/
+│   ├── maps.json           # 地形 (terrain)・ステージマップ (stageMap)・城門座標 (gatePos)
+│   ├── weapons.json        # 武器データ
+│   └── characters.json     # スプライトシート定義 (spritesheets)・ユニット初期配置 (units)
 └── src/
     ├── sound.js            # Web Audio API によるレトロ効果音・ジングル合成クラス (SoundManager)
-    ├── data.js             # マップ定数・地形・武器・ユニット初期配置・戦闘予測計算式
+    ├── data.js             # マップ寸法定数・戦闘予測計算式（データ本体は data/*.json）
     └── game.js             # Phaser 3 メインシーン (SRPGScene)・描画・UI・経路探索・敵AI・状態管理
 ```
 
@@ -35,7 +39,8 @@ sandbox-three.js/
 | :--- | :--- |
 | `index.html` | ゲームタイトル・操作説明ヘッダーの表示、`#game-container` の配置、スクリプト読み込み |
 | `src/sound.js` | 外部音声アセットを使わず `AudioContext`（オシレーター＋ノイズフィルタ）で効果音・ファンファーレを動的生成 |
-| `src/data.js` | ゲームバランスに関わる静的データ定義と、UI・実戦闘・AIで共通利用する純粋関数（3すくみ判定・戦闘予測計算） |
+| `data/*.json` | 地形・マップ・武器・キャラクターの静的データ。起動時に `fetch` で読み込む（HTTP 経由で開く必要あり） |
+| `src/data.js` | マップ寸法定数、読み込んだデータを保持するグローバル変数、UI・実戦闘・AIで共通利用する純粋関数（3すくみ判定・戦闘予測計算） |
 | `src/game.js` | `SRPGScene` クラスによるゲームループ、ステートマシン、ダイクストラ経路探索、戦闘アニメーション、敵AI実行 |
 
 ---
@@ -105,7 +110,7 @@ stateDiagram-v2
 
 ---
 
-## 5. データ構造設計（`src/data.js`）
+## 5. データ構造設計（`data/*.json`）
 
 ### 5.1 地形データ (`TERRAIN`)
 各タイルID（`0`〜`6`）に対して防御補正・回避補正・ターン開始時回復率・兵種別移動コストを定義する。
