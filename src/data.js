@@ -1,16 +1,13 @@
 // ============================================================================
 // Game Data: Terrain, Weapons, Units, Map Layout & Combat Formulas
 // ============================================================================
-/* exported TILE_SIZE, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, SIDEBAR_WIDTH, GAME_WIDTH, GAME_HEIGHT, TERRAIN, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, getWeaponTriangle, computeOneSideStats, calculateCombatForecast */
+/* exported TILE_SIZE, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, TERRAIN, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, getWeaponTriangle, computeOneSideStats, calculateCombatForecast */
 
 const TILE_SIZE = 64;
 const MAP_COLS = 12;
 const MAP_ROWS = 9;
 const MAP_WIDTH = MAP_COLS * TILE_SIZE;   // 768
 const MAP_HEIGHT = MAP_ROWS * TILE_SIZE;  // 576
-const SIDEBAR_WIDTH = 320;
-const GAME_WIDTH = MAP_WIDTH + SIDEBAR_WIDTH; // 1088
-const GAME_HEIGHT = MAP_HEIGHT;               // 576
 
 // Static data is loaded from data/*.json at startup (see loadGameData in game.js)
 // maps.json: terrain, stageMap, gatePos / weapons.json: weapons / characters.json: spritesheets, units

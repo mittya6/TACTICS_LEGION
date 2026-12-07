@@ -2,6 +2,8 @@
 // EMBLEM OF PHASER - Main Phaser 3 Tactical SRPG Scene
 // ============================================================================
 
+const INFO_WINDOW_WIDTH = 280;
+
 class SRPGScene extends Phaser.Scene {
   constructor() {
     super({ key: 'SRPGScene' });
@@ -44,6 +46,7 @@ class SRPGScene extends Phaser.Scene {
     this.unitLayer = this.add.container(0, 0);
     this.effectLayer = this.add.container(0, 0);
     this.uiLayer = this.add.container(0, 0);
+    this.infoLayer = this.add.container(0, 0);
     this.modalLayer = this.add.container(0, 0);
 
     // Build Map
@@ -66,17 +69,18 @@ class SRPGScene extends Phaser.Scene {
     this.units = [];
     this.spawnInitialUnits();
 
-    // Build Sidebar UI
-    this.buildSidebar();
+    // Build HUD & info window
+    this.buildHud();
+    this.buildInfoWindow();
 
     // Input Listeners
     this.setupInputs();
 
-    // Initial Sidebar Inspection (select Allen by default for preview)
+    // Initial info panel content (select Allen by default for preview)
     const allen = this.units.find(u => u.id === 'allen');
     if (allen) {
       this.updateCursor(allen.x, allen.y);
-      this.updateSidebar(allen.x, allen.y);
+      this.updateInfoPanel(allen.x, allen.y);
     }
 
     // Play Opening Banner
@@ -385,155 +389,58 @@ class SRPGScene extends Phaser.Scene {
   }
 
   // ==========================================================================
-  // 3. Sidebar HUD & Buttons
+  // 3. HUD (turn/phase badge & buttons) and floating info window
   // ==========================================================================
-  buildSidebar() {
-    const sx = MAP_WIDTH;
-    const bg = this.add.rectangle(sx, 0, SIDEBAR_WIDTH, GAME_HEIGHT, 0x0f172a, 1).setOrigin(0, 0);
-    bg.setStrokeStyle(2, 0x334155);
-    this.uiLayer.add(bg);
+  /** 画面右上のターン/フェイズバッジとボタン群（マップに重ねて常時表示） */
+  buildHud() {
+    const w = INFO_WINDOW_WIDTH;
+    const x = MAP_WIDTH - w - 8;
 
-    // Phase & Turn Header
-    const headerBox = this.add.rectangle(sx + 10, 10, SIDEBAR_WIDTH - 20, 62, 0x1e293b, 1).setOrigin(0, 0);
+    const headerBox = this.add.rectangle(x, 6, w, 44, 0x0f172a, 0.82).setOrigin(0, 0);
     headerBox.setStrokeStyle(1, 0x475569);
-    this.uiLayer.add(headerBox);
-
-    this.turnText = this.add.text(sx + 22, 18, 'TURN 1', {
-      fontSize: '18px',
-      fontStyle: 'bold',
-      color: '#ffd166'
-    });
-    this.phaseText = this.add.text(sx + 22, 42, 'PLAYER PHASE (自軍フェイズ)', {
-      fontSize: '13px',
-      fontStyle: 'bold',
-      color: '#60a5fa'
-    });
-    this.uiLayer.add([this.turnText, this.phaseText]);
-
-    // Terrain Info Panel
-    const terrainBox = this.add.rectangle(sx + 10, 80, SIDEBAR_WIDTH - 20, 74, 0x1e293b, 1).setOrigin(0, 0);
-    terrainBox.setStrokeStyle(1, 0x475569);
-    this.terrainTitle = this.add.text(sx + 22, 88, '地形: 平地', {
-      fontSize: '15px',
-      fontStyle: 'bold',
-      color: '#f8fafc'
-    });
-    this.terrainStats = this.add.text(sx + 22, 110, '守備 +0  /  回避 +0%', {
-      fontSize: '13px',
-      color: '#38bdf8'
-    });
-    this.terrainDesc = this.add.text(sx + 22, 130, '', {
-      fontSize: '11px',
-      color: '#94a3b8'
-    });
-    this.uiLayer.add([terrainBox, this.terrainTitle, this.terrainStats, this.terrainDesc]);
-
-    // Unit Info Panel
-    const unitBox = this.add.rectangle(sx + 10, 162, SIDEBAR_WIDTH - 20, 260, 0x1e293b, 1).setOrigin(0, 0);
-    unitBox.setStrokeStyle(1, 0x475569);
-    this.uiLayer.add(unitBox);
-
-    this.unitHeader = this.add.text(sx + 22, 172, 'ユニット情報', {
+    this.turnText = this.add.text(x + 12, 10, 'TURN 1', {
       fontSize: '16px',
       fontStyle: 'bold',
       color: '#ffd166'
     });
-    this.unitSubHeader = this.add.text(sx + 22, 195, '', {
-      fontSize: '13px',
-      color: '#cbd5e1'
-    });
-    this.unitStatsText = this.add.text(sx + 22, 220, '', {
-      fontSize: '13px',
-      color: '#f1f5f9',
-      lineSpacing: 6
-    });
-    this.unitWeaponBox = this.add.text(sx + 22, 326, '', {
+    this.phaseText = this.add.text(x + 12, 29, 'PLAYER PHASE (自軍フェイズ)', {
       fontSize: '12px',
-      color: '#fde047',
-      lineSpacing: 4
+      fontStyle: 'bold',
+      color: '#60a5fa'
     });
-    this.unitQuoteText = this.add.text(sx + 22, 384, '', {
-      fontSize: '11px',
-      color: '#94a3b8',
-      wordWrap: { width: SIDEBAR_WIDTH - 44 }
+    this.uiLayer.add([headerBox, this.turnText, this.phaseText]);
+
+    const half = (w - 4) / 2;
+    this.dangerBtn = this.createHudButton(x, 54, half, 26, '⚠️ 危険範囲: OFF', 0x4c1d95, () => {
+      if (this.state === 'ANIMATING' || this.state === 'ENEMY_PHASE') return;
+      window.sfx.select();
+      this.showDangerZone = !this.showDangerZone;
+      this.dangerBtn.label.setText(this.showDangerZone ? '⚠️ 危険範囲: ON' : '⚠️ 危険範囲: OFF');
+      this.dangerBtn.bg.setFillStyle(this.showDangerZone ? 0x7c3aed : 0x4c1d95);
+      this.refreshDangerZone();
     });
-    this.uiLayer.add([
-      this.unitHeader,
-      this.unitSubHeader,
-      this.unitStatsText,
-      this.unitWeaponBox,
-      this.unitQuoteText
-    ]);
 
-    // Weapon Triangle Guide
-    const triGuide = this.add.text(
-      sx + SIDEBAR_WIDTH / 2,
-      432,
-      '【3すくみ】 ⚔️剣 ＞ 🪓斧 ＞ 🔱槍 ＞ ⚔️剣\n（有利: 威力+2・命中+15% ／ 🏹弓は天馬に特效）',
-      {
-        fontSize: '11px',
-        color: '#cbd5e1',
-        align: 'center',
-        lineSpacing: 3
-      }
-    ).setOrigin(0.5, 0);
-    this.uiLayer.add(triGuide);
+    this.soundBtn = this.createHudButton(x + half + 4, 54, half, 26, '🔊 効果音: ON', 0x334155, () => {
+      const muted = window.sfx.toggleMute();
+      this.soundBtn.label.setText(muted ? '🔇 効果音: OFF' : '🔊 効果音: ON');
+    });
 
-    // Bottom Control Buttons
-    this.dangerBtn = this.createSidebarButton(
-      sx + 14,
-      476,
-      142,
-      40,
-      '⚠️ 危険範囲: OFF',
-      0x4c1d95,
-      () => {
-        if (this.state === 'ANIMATING' || this.state === 'ENEMY_PHASE') return;
-        window.sfx.select();
-        this.showDangerZone = !this.showDangerZone;
-        this.dangerBtn.label.setText(this.showDangerZone ? '⚠️ 危険範囲: ON' : '⚠️ 危険範囲: OFF');
-        this.dangerBtn.bg.setFillStyle(this.showDangerZone ? 0x7c3aed : 0x4c1d95);
-        this.refreshDangerZone();
-      }
-    );
-
-    this.soundBtn = this.createSidebarButton(
-      sx + 164,
-      476,
-      142,
-      40,
-      '🔊 効果音: ON',
-      0x334155,
-      () => {
-        const muted = window.sfx.toggleMute();
-        this.soundBtn.label.setText(muted ? '🔇 効果音: OFF' : '🔊 効果音: ON');
-      }
-    );
-
-    this.endTurnBtn = this.createSidebarButton(
-      sx + 14,
-      524,
-      292,
-      42,
-      '⏭️ ターン終了 (END TURN)',
-      0x1d4ed8,
-      () => {
-        if (this.state !== 'IDLE' && this.state !== 'UNIT_SELECTED') return;
-        window.sfx.select();
-        this.clearHighlights();
-        this.startEnemyPhase();
-      }
-    );
+    this.endTurnBtn = this.createHudButton(x, 84, w, 28, '⏭️ ターン終了 (END TURN)', 0x1d4ed8, () => {
+      if (this.state !== 'IDLE' && this.state !== 'UNIT_SELECTED') return;
+      window.sfx.select();
+      this.clearHighlights();
+      this.startEnemyPhase();
+    });
   }
 
-  createSidebarButton(x, y, w, h, text, color, onClick) {
+  createHudButton(x, y, w, h, text, color, onClick) {
     const container = this.add.container(x, y);
-    const bg = this.add.rectangle(0, 0, w, h, color, 1).setOrigin(0, 0);
+    const bg = this.add.rectangle(0, 0, w, h, color, 0.92).setOrigin(0, 0);
     bg.setStrokeStyle(1, 0x94a3b8);
     bg.setInteractive({ useHandCursor: true });
 
     const label = this.add.text(w / 2, h / 2, text, {
-      fontSize: '13px',
+      fontSize: '12px',
       fontStyle: 'bold',
       color: '#ffffff'
     }).setOrigin(0.5);
@@ -551,7 +458,90 @@ class SRPGScene extends Phaser.Scene {
     return { container, bg, label };
   }
 
-  updateSidebar(tx, ty) {
+  /** 地形・ユニット情報の浮動ウィンドウ（マップ右側に重ねる。初期は非表示） */
+  buildInfoWindow() {
+    const w = INFO_WINDOW_WIDTH;
+    const win = this.add.container(MAP_WIDTH - w - 8, 118);
+    this.infoWindow = win;
+    this.infoLayer.add(win);
+
+    const bg = this.add.rectangle(0, 0, w, 432, 0x0f172a, 0.88).setOrigin(0, 0);
+    bg.setStrokeStyle(2, 0x334155);
+    bg.setInteractive(); // ウィンドウ下のマップへクリックを通さない
+    const title = this.add.text(12, 8, '情報', { fontSize: '14px', fontStyle: 'bold', color: '#ffd166' });
+    const closeBg = this.add.rectangle(w - 30, 5, 24, 22, 0x7f1d1d, 1).setOrigin(0, 0);
+    closeBg.setStrokeStyle(1, 0x94a3b8);
+    closeBg.setInteractive({ useHandCursor: true });
+    closeBg.on('pointerdown', pointer => {
+      if (pointer.leftButtonDown()) this.hideInfoWindow();
+    });
+    const closeLbl = this.add.text(w - 18, 16, '×', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    const terrainBox = this.add.rectangle(8, 34, w - 16, 74, 0x1e293b, 0.9).setOrigin(0, 0);
+    terrainBox.setStrokeStyle(1, 0x475569);
+    this.terrainTitle = this.add.text(18, 40, '地形: 平地', {
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#f8fafc'
+    });
+    this.terrainStats = this.add.text(18, 62, '守備 +0  /  回避 +0%', { fontSize: '13px', color: '#38bdf8' });
+    this.terrainDesc = this.add.text(18, 82, '', { fontSize: '11px', color: '#94a3b8' });
+
+    const unitBox = this.add.rectangle(8, 116, w - 16, 256, 0x1e293b, 0.9).setOrigin(0, 0);
+    unitBox.setStrokeStyle(1, 0x475569);
+    this.unitHeader = this.add.text(18, 124, 'ユニット情報', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffd166'
+    });
+    this.unitSubHeader = this.add.text(18, 147, '', { fontSize: '13px', color: '#cbd5e1' });
+    this.unitStatsText = this.add.text(18, 172, '', { fontSize: '13px', color: '#f1f5f9', lineSpacing: 6 });
+    this.unitWeaponBox = this.add.text(18, 264, '', {
+      fontSize: '12px',
+      color: '#fde047',
+      lineSpacing: 4,
+      wordWrap: { width: w - 36 }
+    });
+    this.unitQuoteText = this.add.text(18, 328, '', {
+      fontSize: '11px',
+      color: '#94a3b8',
+      wordWrap: { width: w - 36 }
+    });
+
+    const triGuide = this.add.text(
+      w / 2,
+      378,
+      '【3すくみ】 ⚔️剣 ＞ 🪓斧 ＞ 🔱槍 ＞ ⚔️剣\n（有利: 威力+2・命中+15% ／ 🏹弓は天馬に特效）',
+      {
+        fontSize: '11px',
+        color: '#cbd5e1',
+        align: 'center',
+        lineSpacing: 3,
+        wordWrap: { width: w - 20 }
+      }
+    ).setOrigin(0.5, 0);
+
+    win.add([
+      bg, title, closeBg, closeLbl, terrainBox, this.terrainTitle, this.terrainStats, this.terrainDesc,
+      unitBox, this.unitHeader, this.unitSubHeader, this.unitStatsText, this.unitWeaponBox,
+      this.unitQuoteText, triGuide
+    ]);
+    win.setVisible(false);
+  }
+
+  showInfoWindow() {
+    this.infoWindow.setVisible(true);
+  }
+
+  hideInfoWindow() {
+    this.infoWindow.setVisible(false);
+  }
+
+  updateInfoPanel(tx, ty) {
     if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return;
 
     const tid = STAGE_MAP[ty][tx];
@@ -837,7 +827,9 @@ class SRPGScene extends Phaser.Scene {
   // 6. Input Handling & Player Interaction Flow
   // ==========================================================================
   setupInputs() {
-    this.input.on('pointermove', pointer => {
+    // currentlyOver: ポインタ下の操作可能UI（ボタン・情報ウィンドウ）。UI上の操作はマップへ通さない
+    this.input.on('pointermove', (pointer, currentlyOver) => {
+      if (currentlyOver.length > 0) return;
       if (pointer.x >= MAP_WIDTH || pointer.y >= MAP_HEIGHT) return;
       const tx = Math.floor(pointer.x / TILE_SIZE);
       const ty = Math.floor(pointer.y / TILE_SIZE);
@@ -845,7 +837,7 @@ class SRPGScene extends Phaser.Scene {
       if (this.cursorX !== tx || this.cursorY !== ty) {
         this.updateCursor(tx, ty);
         if (this.state === 'IDLE' || this.state === 'UNIT_SELECTED' || this.state === 'SELECT_TARGET') {
-          this.updateSidebar(tx, ty);
+          this.updateInfoPanel(tx, ty);
         }
         if (this.state === 'UNIT_SELECTED') {
           this.drawPathPreview(tx, ty);
@@ -853,13 +845,14 @@ class SRPGScene extends Phaser.Scene {
       }
     });
 
-    this.input.on('pointerdown', pointer => {
+    this.input.on('pointerdown', (pointer, currentlyOver) => {
       // Right-click cancels current action
       if (pointer.rightButtonDown()) {
         this.handleCancel();
         return;
       }
 
+      if (currentlyOver.length > 0) return;
       if (pointer.x >= MAP_WIDTH || pointer.y >= MAP_HEIGHT) return;
       const tx = Math.floor(pointer.x / TILE_SIZE);
       const ty = Math.floor(pointer.y / TILE_SIZE);
@@ -884,7 +877,8 @@ class SRPGScene extends Phaser.Scene {
       this.selectedUnit = null;
       this.clearHighlights();
       this.state = 'IDLE';
-      this.updateSidebar(this.cursorX, this.cursorY);
+      this.hideInfoWindow();
+      this.updateInfoPanel(this.cursorX, this.cursorY);
     } else if (this.state === 'SELECT_TARGET' || this.state === 'BATTLE_FORECAST') {
       // spec §4: 対象選択・戦闘予測 → 右クリック/ESC で行動メニューへ戻る
       window.sfx.cancel();
@@ -893,6 +887,8 @@ class SRPGScene extends Phaser.Scene {
       window.sfx.cancel();
       this.modalLayer.removeAll(true);
       this.revertUnitMove();
+    } else if (this.state === 'IDLE') {
+      this.hideInfoWindow();
     }
   }
 
@@ -915,7 +911,8 @@ class SRPGScene extends Phaser.Scene {
       this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
       this.state = 'UNIT_SELECTED';
       this.showUnitRanges(clickedUnit);
-      this.updateSidebar(tx, ty);
+      this.showInfoWindow();
+      this.updateInfoPanel(tx, ty);
       return;
     }
 
@@ -927,7 +924,8 @@ class SRPGScene extends Phaser.Scene {
       this.inspectedEnemy = null;
     }
     this.refreshDangerZone();
-    this.updateSidebar(tx, ty);
+    if (clickedUnit) this.showInfoWindow();
+    this.updateInfoPanel(tx, ty);
   }
 
   /** UNIT_SELECTED state: attack an enemy, switch selection, move, or cancel */
@@ -954,7 +952,8 @@ class SRPGScene extends Phaser.Scene {
       this.selectedUnit = clickedUnit;
       this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
       this.showUnitRanges(clickedUnit);
-      this.updateSidebar(tx, ty);
+      this.showInfoWindow();
+      this.updateInfoPanel(tx, ty);
       return;
     }
 
@@ -1066,7 +1065,7 @@ class SRPGScene extends Phaser.Scene {
     }
     this.state = 'UNIT_SELECTED';
     this.showUnitRanges(unit);
-    this.updateSidebar(unit.x, unit.y);
+    this.updateInfoPanel(unit.x, unit.y);
   }
 
   // ==========================================================================
@@ -1247,7 +1246,7 @@ class SRPGScene extends Phaser.Scene {
     this.originalPos = null;
     this.state = 'IDLE';
     this.refreshDangerZone();
-    this.updateSidebar(unit.x, unit.y);
+    this.updateInfoPanel(unit.x, unit.y);
 
     this.checkAutoEndTurn();
   }
@@ -1611,7 +1610,7 @@ class SRPGScene extends Phaser.Scene {
     // Apply damage
     defender.hp = Math.max(0, defender.hp - finalDmg);
     this.updateUnitVisual(defender);
-    this.updateSidebar(defender.x, defender.y);
+    this.updateInfoPanel(defender.x, defender.y);
 
     const dmgLabel = isCrit ? `💥CRITICAL! -${finalDmg}` : `-${finalDmg}`;
     const dmgColor = isCrit ? '#facc15' : '#f87171';
@@ -1692,7 +1691,7 @@ class SRPGScene extends Phaser.Scene {
         this.showLevelUpBanner(playerUnit, onComplete);
       });
     } else {
-      this.updateSidebar(playerUnit.x, playerUnit.y);
+      this.updateInfoPanel(playerUnit.x, playerUnit.y);
       this.time.delayedCall(380, onComplete);
     }
   }
@@ -1723,7 +1722,7 @@ class SRPGScene extends Phaser.Scene {
     unit.def += gains.def;
     unit.res += gains.res;
     this.updateUnitVisual(unit);
-    this.updateSidebar(unit.x, unit.y);
+    this.updateInfoPanel(unit.x, unit.y);
 
     const w = 320;
     const h = 210;
@@ -1866,7 +1865,7 @@ class SRPGScene extends Phaser.Scene {
       }
 
       this.updateCursor(enemy.x, enemy.y);
-      this.updateSidebar(enemy.x, enemy.y);
+      this.updateInfoPanel(enemy.x, enemy.y);
 
       this.executeSingleEnemyAI(enemy, () => {
         enemy.acted = true;
@@ -2110,7 +2109,7 @@ class SRPGScene extends Phaser.Scene {
     this.modalLayer.removeAll(true);
     this.clearHighlights();
 
-    const overlay = this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.65).setOrigin(0, 0);
+    const overlay = this.add.rectangle(0, 0, MAP_WIDTH, MAP_HEIGHT, 0x000000, 0.65).setOrigin(0, 0);
     const w = 480;
     const h = 280;
     const cx = Math.floor((MAP_WIDTH - w) / 2);
@@ -2166,9 +2165,13 @@ class SRPGScene extends Phaser.Scene {
 // ============================================================================
 const config = {
   type: Phaser.AUTO,
-  parent: 'game-container',
-  width: GAME_WIDTH,
-  height: GAME_HEIGHT,
+  width: MAP_WIDTH,
+  height: MAP_HEIGHT,
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    parent: 'game-container'
+  },
   backgroundColor: '#0f172a',
   pixelArt: true,
   scene: [SRPGScene]
@@ -2197,7 +2200,7 @@ async function loadGameData() {
 window.addEventListener('DOMContentLoaded', async () => {
   const container = document.getElementById('game-container');
   const status = document.createElement('div');
-  status.style.cssText = `width:${GAME_WIDTH}px;max-width:98vw;height:${GAME_HEIGHT}px;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#f0f4f8;font-size:16px;`;
+  status.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#f0f4f8;font-size:16px;`;
   status.textContent = 'データを読み込み中...';
   container.appendChild(status);
   try {
