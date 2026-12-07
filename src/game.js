@@ -2167,12 +2167,8 @@ const config = {
   type: Phaser.AUTO,
   width: MAP_WIDTH,
   height: MAP_HEIGHT,
-  scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-    parent: 'game-container'
-  },
-  backgroundColor: '#0f172a',
+  parent: 'game-container',
+  backgroundColor: '#000000',
   pixelArt: true,
   scene: [SRPGScene]
 };
