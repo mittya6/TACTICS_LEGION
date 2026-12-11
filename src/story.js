@@ -8,6 +8,9 @@
 const CAMPAIGN = { roster: {} };
 const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
 
+// タイトル画面の音楽 ON/OFF（効果音の sfx.muted とは独立。タイトルへ戻っても保持する）
+const TITLE_MUSIC = { on: true };
+
 /** Adds a background image scaled to cover the screen. Returns false if the texture failed to load */
 function addCoverImage(scene, key, alpha) {
   if (!scene.textures.exists(key)) return false;
@@ -44,6 +47,7 @@ class TitleScene extends Phaser.Scene {
 
   preload() {
     loadOptionalImage(this, 'title_keyvisual', 'img/art/title_keyvisual.png');
+    this.load.audio('opening', 'audio/opening.ogg');
   }
 
   create() {
@@ -67,6 +71,55 @@ class TitleScene extends Phaser.Scene {
       CAMPAIGN.roster = {};
       this.scene.start('StoryScene', { stageIndex: 0, part: 'pre' });
     });
+    this.setupMusic();
+  }
+
+  /** 音楽の準備。再生は最初の操作まで待つ。シーンを離れたら停止して破棄する（再入場時は作り直し） */
+  setupMusic() {
+    this.music = this.cache.audio.exists('opening') ? this.sound.add('opening', { loop: true }) : null;
+    this.musicStarted = false;
+    this.musicButton = this.add.text(SCREEN_WIDTH - 16, 16, '', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      backgroundColor: '#2563eb',
+      padding: { x: 10, y: 6 }
+    }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
+    this.refreshMusicButton();
+    this.musicButton.on('pointerdown', () => {
+      TITLE_MUSIC.on = !TITLE_MUSIC.on;
+      this.refreshMusicButton();
+      this.syncMusic();
+    });
+
+    this.input.once('pointerdown', () => this.onFirstInput());
+    this.input.keyboard.once('keydown', () => this.onFirstInput());
+    this.events.once('shutdown', () => {
+      this.sound.off('unlocked', this.syncMusic, this);
+      if (this.music) this.music.destroy();
+      this.music = null;
+    });
+  }
+
+  refreshMusicButton() {
+    this.musicButton.setText(TITLE_MUSIC.on ? '♪ ON' : '♪ OFF');
+  }
+
+  onFirstInput() {
+    this.musicStarted = true;
+    this.syncMusic();
+  }
+
+  /** ON/OFF と「最初の操作済み」の状態に再生状態を合わせる。ロック中は Phaser のアンロック完了を待つ */
+  syncMusic() {
+    if (!this.music) return;
+    if (!this.musicStarted || !TITLE_MUSIC.on) {
+      this.music.stop();
+    } else if (this.sound.locked) {
+      this.sound.once('unlocked', this.syncMusic, this);
+    } else if (!this.music.isPlaying) {
+      this.music.play();
+    }
   }
 }
 
