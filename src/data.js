@@ -1,17 +1,29 @@
 // ============================================================================
 // Game Data: Terrain, Weapons, Units, Map Layout & Combat Formulas
 // ============================================================================
-/* exported TILE_SIZE, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, TERRAIN, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, getWeaponTriangle, computeOneSideStats, calculateCombatForecast */
+/* exported TILE_SIZE, SCREEN_WIDTH, SCREEN_HEIGHT, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, TERRAIN, STAGES, CURRENT_STAGE, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, STORY, getWeaponTriangle, computeOneSideStats, calculateCombatForecast, setStage */
 
 const TILE_SIZE = 64;
-const MAP_COLS = 12;
-const MAP_ROWS = 9;
-const MAP_WIDTH = MAP_COLS * TILE_SIZE;   // 768
-const MAP_HEIGHT = MAP_ROWS * TILE_SIZE;  // 576
+const SCREEN_WIDTH = 768;
+const SCREEN_HEIGHT = 576;
+
+// Map size and layout of the current stage (set by setStage)
+let MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT;
 
 // Static data is loaded from data/*.json at startup (see loadGameData in game.js)
-// maps.json: terrain, stageMap, gatePos / weapons.json: weapons / characters.json: spritesheets, units
-let TERRAIN, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS;
+// maps.json: terrain, stages / weapons.json: weapons / characters.json: spritesheets, units / story.json: chapters (pre/post dialogue)
+let TERRAIN, STAGES, CURRENT_STAGE, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, STORY;
+
+/** Switches the map-related globals to STAGES[index] */
+function setStage(index) {
+  CURRENT_STAGE = STAGES[index];
+  MAP_COLS = CURRENT_STAGE.cols;
+  MAP_ROWS = CURRENT_STAGE.rows;
+  MAP_WIDTH = MAP_COLS * TILE_SIZE;
+  MAP_HEIGHT = MAP_ROWS * TILE_SIZE;
+  STAGE_MAP = CURRENT_STAGE.stageMap;
+  GATE_POS = CURRENT_STAGE.gatePos;
+}
 
 // ============================================================================
 // Weapon Triangle & Combat Math

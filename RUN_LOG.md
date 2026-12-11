@@ -1,0 +1,40 @@
+# RUN_LOG — TACTICS LEGION STORY（2026-12-11）
+
+TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小さい）を解消する新作を、
+元の repo（~/workspace/night-muse/tactics-legion-analysis/repo、無変更）からコピーして構築した。
+
+## やったこと
+
+1. **土台コピー**: 元 repo をこのフォルダにコピー（.git 除外）。仕様メモ SPEC.md を作成し、Claude Code への指示の土台にした。
+2. **段階A（Claude Code）**: マップ拡大＋カメラ
+   - data/maps.json を `stages` 配列化（第1章 20×15 / 第2章 22×16 / 第3章 24×18）。各ステージに playerStarts / enemies（template 参照）/ objective（boss撃破 or 全滅）を定義。
+   - src/data.js に SCREEN_WIDTH/HEIGHT と `setStage(index)` を追加し、マップ関連グローバルを動的化。
+   - src/game.js: ステージ別ユニット生成、カメラ `setBounds`＋対象タイルへの追随スクロール、UI の setScrollFactor(0) による画面固定、クリック判定を worldX/worldY に変更。
+3. **段階B＋C（Claude Code）**: 物語と引き継ぎ
+   - data/story.json 新規作成（3章×pre/post、各6〜9行の会話）。
+   - src/story.js 新規作成: TitleScene（キービジュアル背景＋「はじめから」）、StoryScene（章タイトルカード→会話ウィンドウ、クリック/Enter/Space で送る、章扉絵を背景表示、loaderror でも止まらない）、クリア画面、CAMPAIGN 引き継ぎ（lv/exp/成長能力値を章クリア時に保存。敗北リトライは章開始時点の状態から再開。戦死した味方も次章で HP 全快復帰）。
+   - index.html のタイトル/ヘッダー文言を3章構成に合わせて更新。
+4. **画像生成（Antigravity）**: 下記4枚を生成し、全て目視確認済み（崩れなし、再生成なし）。
+
+## 生成画像
+
+- img/art/title_keyvisual.png（1344×756）— アレン小隊が丘から帝国軍と城を見据える夕景
+- img/art/chapter1.png — 山賊に襲われ煙の上がる辺境の村と、駆けつける小隊
+- img/art/chapter2.png — 街道を行軍する帝国正規軍と軍旗
+- img/art/chapter3.png — 城門前に立つガルド将軍と帝国軍
+
+## 確認結果
+
+- `npm run lint`（eslint src）: エラーなし（Claude Code 実行時＋最終確認時の両方で通過）
+- `node --check src/*.js`（4ファイル）: 構文エラーなし
+- maps.json / story.json: JSON として妥当。stageMap の行数・列数は cols/rows と一致（段階Aで検証済み）。全ユニット配置が移動可能地形上で重複なし、敵 template は全て characters.json に存在（段階Aで検証済み）
+- 簡易 HTTP サーバー（python3 -m http.server）で index.html・src 4本・data 4本・画像類すべて HTTP 200 を確認
+- src/story.js と参照グローバル（STAGES / STORY / CAMPAIGN / setStage）を目視確認し、未定義参照がないことを確認
+
+## 残課題・未確認
+
+- **ブラウザでの実動作確認は未実施**（この VM にはヘッドレスブラウザが無いため）。画面遷移・カメラ追随・会話送り・戦闘の実挙動は安田本人のブラウザ確認待ち。
+- ゲームバランス未調整。特に第3章は敵6体（ガルド含む）に対し味方の成長度合い次第で厳しい可能性。敵の lv 指定や配置の微調整は実プレイ後に。
+- マウスホバーではカメラは動かない（選択・移動・敵フェイズ時に追随）。端スクロールが欲しければ追加可能。
+- 第1章の山賊頭目にはボスバッジ（💀）が出ない（出すとガルド用の戦闘前セリフが誤作動するため段階Aで見送り）。
+- 第2章の川は橋タイルが無いため浅瀬（平地）2か所で渡る表現。

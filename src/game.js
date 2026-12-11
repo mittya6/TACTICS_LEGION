@@ -9,6 +9,12 @@ class SRPGScene extends Phaser.Scene {
     super({ key: 'SRPGScene' });
   }
 
+  init(data = {}) {
+    // 章番号を保持し、現在のステージのマップ設定に切り替える
+    this.stageIndex = data.stageIndex ?? 0;
+    setStage(this.stageIndex);
+  }
+
   preload() {
     this.generateTerrainTextures();
 
@@ -49,6 +55,10 @@ class SRPGScene extends Phaser.Scene {
     this.infoLayer = this.add.container(0, 0);
     this.modalLayer = this.add.container(0, 0);
 
+    // HUD・情報ウィンドウ・モーダルは画面固定。マップ全体をカメラでスクロールする
+    [this.uiLayer, this.infoLayer, this.modalLayer].forEach(layer => layer.setScrollFactor(0));
+    this.cameras.main.setBounds(0, 0, MAP_WIDTH, MAP_HEIGHT);
+
     // Build Map
     this.buildMap();
 
@@ -80,11 +90,12 @@ class SRPGScene extends Phaser.Scene {
     const allen = this.units.find(u => u.id === 'allen');
     if (allen) {
       this.updateCursor(allen.x, allen.y);
+      this.scrollToTile(allen.x, allen.y);
       this.updateInfoPanel(allen.x, allen.y);
     }
 
     // Play Opening Banner
-    this.showPhaseBanner('PLAYER PHASE', `TURN ${this.turn} - 王城の門を奪還せよ！`, 0x1d4ed8, () => {
+    this.showPhaseBanner('PLAYER PHASE', `TURN ${this.turn} - ${CURRENT_STAGE.objective.text}`, 0x1d4ed8, () => {
       this.state = 'IDLE';
     });
   }
@@ -289,7 +300,8 @@ class SRPGScene extends Phaser.Scene {
       this.tileSprites.push(row);
     }
 
-    // Add subtle label on Castle Gate
+    // Add subtle label on Castle Gate (only stages that have one)
+    if (!GATE_POS) return;
     const gateBadge = this.add.text(
       GATE_POS.x * TILE_SIZE + 32,
       GATE_POS.y * TILE_SIZE + 8,
@@ -305,8 +317,30 @@ class SRPGScene extends Phaser.Scene {
     this.mapLayer.add(gateBadge);
   }
 
+  /** 現在のステージの味方配置・敵配置を characters.json のユニット定義から組み立てる */
+  buildStageUnits() {
+    const find = id => INITIAL_UNITS.find(u => u.id === id);
+    // 前章までの成長値を引き継ぐ。HP全回復・傷薬2個に補充（戦死者も復帰）
+    const players = CURRENT_STAGE.playerStarts.map(p => {
+      const unit = { ...find(p.id), ...CAMPAIGN.roster[p.id], x: p.x, y: p.y };
+      return { ...unit, hp: unit.maxHp, potions: 2 };
+    });
+
+    // 同じ template を複数置く場合は連番 id を付けて一意にする
+    const total = {};
+    CURRENT_STAGE.enemies.forEach(e => { total[e.template] = (total[e.template] || 0) + 1; });
+    const seq = {};
+    const enemies = CURRENT_STAGE.enemies.map(e => {
+      seq[e.template] = (seq[e.template] || 0) + 1;
+      const base = find(e.template);
+      const id = total[e.template] > 1 ? `${e.template}_${seq[e.template]}` : e.template;
+      return { ...base, id, x: e.x, y: e.y, lv: e.lv ?? base.lv };
+    });
+    return [...players, ...enemies];
+  }
+
   spawnInitialUnits() {
-    INITIAL_UNITS.forEach(data => {
+    this.buildStageUnits().forEach(data => {
       const unit = JSON.parse(JSON.stringify(data));
       unit.acted = false;
       unit.alive = true;
@@ -394,7 +428,7 @@ class SRPGScene extends Phaser.Scene {
   /** 画面右上のターン/フェイズバッジとボタン群（マップに重ねて常時表示） */
   buildHud() {
     const w = INFO_WINDOW_WIDTH;
-    const x = MAP_WIDTH - w - 8;
+    const x = SCREEN_WIDTH - w - 8;
 
     const headerBox = this.add.rectangle(x, 6, w, 44, 0x0f172a, 0.82).setOrigin(0, 0);
     headerBox.setStrokeStyle(1, 0x475569);
@@ -438,6 +472,7 @@ class SRPGScene extends Phaser.Scene {
     const bg = this.add.rectangle(0, 0, w, h, color, 0.92).setOrigin(0, 0);
     bg.setStrokeStyle(1, 0x94a3b8);
     bg.setInteractive({ useHandCursor: true });
+    bg.setScrollFactor(0); // コンテナ内の入力判定は自身の scrollFactor を見る
 
     const label = this.add.text(w / 2, h / 2, text, {
       fontSize: '12px',
@@ -461,17 +496,19 @@ class SRPGScene extends Phaser.Scene {
   /** 地形・ユニット情報の浮動ウィンドウ（マップ右側に重ねる。初期は非表示） */
   buildInfoWindow() {
     const w = INFO_WINDOW_WIDTH;
-    const win = this.add.container(MAP_WIDTH - w - 8, 118);
+    const win = this.add.container(SCREEN_WIDTH - w - 8, 118);
     this.infoWindow = win;
     this.infoLayer.add(win);
 
     const bg = this.add.rectangle(0, 0, w, 432, 0x0f172a, 0.88).setOrigin(0, 0);
     bg.setStrokeStyle(2, 0x334155);
     bg.setInteractive(); // ウィンドウ下のマップへクリックを通さない
+    bg.setScrollFactor(0);
     const title = this.add.text(12, 8, '情報', { fontSize: '14px', fontStyle: 'bold', color: '#ffd166' });
     const closeBg = this.add.rectangle(w - 30, 5, 24, 22, 0x7f1d1d, 1).setOrigin(0, 0);
     closeBg.setStrokeStyle(1, 0x94a3b8);
     closeBg.setInteractive({ useHandCursor: true });
+    closeBg.setScrollFactor(0);
     closeBg.on('pointerdown', pointer => {
       if (pointer.leftButtonDown()) this.hideInfoWindow();
     });
@@ -830,9 +867,8 @@ class SRPGScene extends Phaser.Scene {
     // currentlyOver: ポインタ下の操作可能UI（ボタン・情報ウィンドウ）。UI上の操作はマップへ通さない
     this.input.on('pointermove', (pointer, currentlyOver) => {
       if (currentlyOver.length > 0) return;
-      if (pointer.x >= MAP_WIDTH || pointer.y >= MAP_HEIGHT) return;
-      const tx = Math.floor(pointer.x / TILE_SIZE);
-      const ty = Math.floor(pointer.y / TILE_SIZE);
+      const tx = Math.floor(pointer.worldX / TILE_SIZE);
+      const ty = Math.floor(pointer.worldY / TILE_SIZE);
 
       if (this.cursorX !== tx || this.cursorY !== ty) {
         this.updateCursor(tx, ty);
@@ -853,9 +889,8 @@ class SRPGScene extends Phaser.Scene {
       }
 
       if (currentlyOver.length > 0) return;
-      if (pointer.x >= MAP_WIDTH || pointer.y >= MAP_HEIGHT) return;
-      const tx = Math.floor(pointer.x / TILE_SIZE);
-      const ty = Math.floor(pointer.y / TILE_SIZE);
+      const tx = Math.floor(pointer.worldX / TILE_SIZE);
+      const ty = Math.floor(pointer.worldY / TILE_SIZE);
 
       this.handleTileClick(tx, ty);
     });
@@ -869,6 +904,17 @@ class SRPGScene extends Phaser.Scene {
     this.cursorX = tx;
     this.cursorY = ty;
     this.cursorBox.setPosition(tx * TILE_SIZE + 2, ty * TILE_SIZE + 2);
+  }
+
+  /** 対象タイルが画面端から1タイル以上内側に入るよう、必要な分だけカメラをスクロールする（マップ端でクランプ） */
+  scrollToTile(tx, ty) {
+    const cam = this.cameras.main;
+    const x = Phaser.Math.Clamp(cam.scrollX, (tx + 2) * TILE_SIZE - SCREEN_WIDTH, (tx - 1) * TILE_SIZE);
+    const y = Phaser.Math.Clamp(cam.scrollY, (ty + 2) * TILE_SIZE - SCREEN_HEIGHT, (ty - 1) * TILE_SIZE);
+    cam.setScroll(
+      Phaser.Math.Clamp(x, 0, MAP_WIDTH - SCREEN_WIDTH),
+      Phaser.Math.Clamp(y, 0, MAP_HEIGHT - SCREEN_HEIGHT)
+    );
   }
 
   handleCancel() {
@@ -910,6 +956,7 @@ class SRPGScene extends Phaser.Scene {
       this.selectedUnit = clickedUnit;
       this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
       this.state = 'UNIT_SELECTED';
+      this.scrollToTile(clickedUnit.x, clickedUnit.y);
       this.showUnitRanges(clickedUnit);
       this.showInfoWindow();
       this.updateInfoPanel(tx, ty);
@@ -951,6 +998,7 @@ class SRPGScene extends Phaser.Scene {
       window.sfx.select();
       this.selectedUnit = clickedUnit;
       this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
+      this.scrollToTile(clickedUnit.x, clickedUnit.y);
       this.showUnitRanges(clickedUnit);
       this.showInfoWindow();
       this.updateInfoPanel(tx, ty);
@@ -1035,6 +1083,7 @@ class SRPGScene extends Phaser.Scene {
       const prevPt = path[idx - 1];
       const pt = path[idx];
       this.playUnitDirectionAnim(unit, pt.x - prevPt.x, pt.y - prevPt.y);
+      this.scrollToTile(pt.x, pt.y);
 
       window.sfx.step();
       this.tweens.add({
@@ -1064,6 +1113,7 @@ class SRPGScene extends Phaser.Scene {
       unit.sprite.play(`${unit.spriteKey}_idle`, true);
     }
     this.state = 'UNIT_SELECTED';
+    this.scrollToTile(unit.x, unit.y);
     this.showUnitRanges(unit);
     this.updateInfoPanel(unit.x, unit.y);
   }
@@ -1095,8 +1145,8 @@ class SRPGScene extends Phaser.Scene {
 
     const buttons = [];
 
-    // 1. Seize (制圧) - If unit is Lord and standing on Gate (10, 1)
-    if (unit.isLord && unit.x === GATE_POS.x && unit.y === GATE_POS.y) {
+    // 1. Seize (制圧) - If unit is Lord and standing on the stage's Gate
+    if (GATE_POS && unit.isLord && unit.x === GATE_POS.x && unit.y === GATE_POS.y) {
       buttons.push({
         label: '👑 城門を制圧',
         color: 0xd97706,
@@ -1167,13 +1217,17 @@ class SRPGScene extends Phaser.Scene {
     const pad = 8;
     const menuH = buttons.length * (btnH + 6) + pad * 2 - 6;
 
-    let mx = (unit.x + 1) * TILE_SIZE + 8;
-    if (mx + menuW > MAP_WIDTH - 8) {
-      mx = unit.x * TILE_SIZE - menuW - 8;
+    // modalLayer は画面固定なので、ユニットの画面上の位置に変換する
+    const cam = this.cameras.main;
+    const screenX = unit.x * TILE_SIZE - cam.scrollX;
+    const screenY = unit.y * TILE_SIZE - cam.scrollY;
+    let mx = screenX + TILE_SIZE + 8;
+    if (mx + menuW > SCREEN_WIDTH - 8) {
+      mx = screenX - menuW - 8;
     }
-    let my = unit.y * TILE_SIZE;
-    if (my + menuH > MAP_HEIGHT - 8) {
-      my = MAP_HEIGHT - menuH - 8;
+    let my = screenY;
+    if (my + menuH > SCREEN_HEIGHT - 8) {
+      my = SCREEN_HEIGHT - menuH - 8;
     }
     my = Math.max(8, my);
 
@@ -1186,6 +1240,7 @@ class SRPGScene extends Phaser.Scene {
       const btnBg = this.add.rectangle(mx + pad, by, menuW - pad * 2, btnH, b.color, 1).setOrigin(0, 0);
       btnBg.setStrokeStyle(1, 0xe2e8f0, 0.8);
       btnBg.setInteractive({ useHandCursor: true });
+      btnBg.setScrollFactor(0);
 
       const txt = this.add.text(mx + menuW / 2, by + btnH / 2, b.label, {
         fontSize: '14px',
@@ -1310,8 +1365,8 @@ class SRPGScene extends Phaser.Scene {
 
     const w = 440;
     const h = 335;
-    const cx = Math.floor((MAP_WIDTH - w) / 2);
-    const cy = Math.floor((MAP_HEIGHT - h) / 2);
+    const cx = Math.floor((SCREEN_WIDTH - w) / 2);
+    const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
 
     const bg = this.add.rectangle(cx, cy, w, h, 0x0f172a, 0.96).setOrigin(0, 0);
     bg.setStrokeStyle(3, 0xffd166);
@@ -1423,6 +1478,7 @@ class SRPGScene extends Phaser.Scene {
     const startBtn = this.add.rectangle(cx + 45, cy + 277, 165, 42, 0xdc2626, 1).setOrigin(0, 0);
     startBtn.setStrokeStyle(2, 0xfef08a);
     startBtn.setInteractive({ useHandCursor: true });
+    startBtn.setScrollFactor(0);
     const startLbl = this.add.text(cx + 45 + 82.5, cy + 277 + 21, '⚔️ 戦闘開始！', {
       fontSize: '15px',
       fontStyle: 'bold',
@@ -1452,6 +1508,7 @@ class SRPGScene extends Phaser.Scene {
     const backBtn = this.add.rectangle(cx + 230, cy + 277, 165, 42, 0x475569, 1).setOrigin(0, 0);
     backBtn.setStrokeStyle(1, 0xcbd5e1);
     backBtn.setInteractive({ useHandCursor: true });
+    backBtn.setScrollFactor(0);
     const backLbl = this.add.text(cx + 230 + 82.5, cy + 277 + 21, '↩️ やめる', {
       fontSize: '14px',
       fontStyle: 'bold',
@@ -1649,15 +1706,18 @@ class SRPGScene extends Phaser.Scene {
       return;
     }
 
-    // 3. If all enemies are defeated -> Stage Clear!
-    const aliveEnemies = this.units.filter(u => u.alive && u.faction === 'enemy');
-    if (aliveEnemies.length === 0) {
-      this.triggerVictory('敵軍をすべて撃破し、王城を奪還した！');
+    // 3. If the objective's boss fell -> Stage Clear!
+    const objective = CURRENT_STAGE.objective;
+    if (objective.type === 'boss' && deadUnit.id === objective.bossId) {
+      this.triggerVictory(`${deadUnit.name}を討ち取った！`);
       return;
     }
 
-    if (deadUnit.isBoss) {
-      this.showFloatingTip('敵将ガルドを撃破！アレンで城門を「制圧」するか残敵を掃討せよ！', 3200);
+    // 4. If all enemies are defeated -> Stage Clear!
+    const aliveEnemies = this.units.filter(u => u.alive && u.faction === 'enemy');
+    if (aliveEnemies.length === 0) {
+      this.triggerVictory('敵軍をすべて撃破した！');
+      return;
     }
 
     onContinue();
@@ -1726,8 +1786,8 @@ class SRPGScene extends Phaser.Scene {
 
     const w = 320;
     const h = 210;
-    const cx = Math.floor((MAP_WIDTH - w) / 2);
-    const cy = Math.floor((MAP_HEIGHT - h) / 2);
+    const cx = Math.floor((SCREEN_WIDTH - w) / 2);
+    const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
 
     const box = this.add.container(cx, cy);
     const bg = this.add.rectangle(0, 0, w, h, 0x1e1b4b, 0.96).setOrigin(0, 0);
@@ -1865,6 +1925,7 @@ class SRPGScene extends Phaser.Scene {
       }
 
       this.updateCursor(enemy.x, enemy.y);
+      this.scrollToTile(enemy.x, enemy.y);
       this.updateInfoPanel(enemy.x, enemy.y);
 
       this.executeSingleEnemyAI(enemy, () => {
@@ -2016,11 +2077,11 @@ class SRPGScene extends Phaser.Scene {
     this.state = 'ANIMATING';
     window.sfx.phaseChange(mainTitle.includes('PLAYER'));
 
-    const container = this.add.container(0, MAP_HEIGHT / 2 - 48);
-    const bar = this.add.rectangle(0, 0, MAP_WIDTH, 96, bgColor, 0.92).setOrigin(0, 0);
+    const container = this.add.container(0, SCREEN_HEIGHT / 2 - 48);
+    const bar = this.add.rectangle(0, 0, SCREEN_WIDTH, 96, bgColor, 0.92).setOrigin(0, 0);
     bar.setStrokeStyle(3, 0xffd166);
 
-    const t1 = this.add.text(MAP_WIDTH / 2, 22, mainTitle, {
+    const t1 = this.add.text(SCREEN_WIDTH / 2, 22, mainTitle, {
       fontSize: '30px',
       fontStyle: 'bold',
       color: '#ffffff',
@@ -2028,7 +2089,7 @@ class SRPGScene extends Phaser.Scene {
       strokeThickness: 4
     }).setOrigin(0.5, 0);
 
-    const t2 = this.add.text(MAP_WIDTH / 2, 60, subTitle, {
+    const t2 = this.add.text(SCREEN_WIDTH / 2, 60, subTitle, {
       fontSize: '15px',
       fontStyle: 'bold',
       color: '#fde047'
@@ -2036,7 +2097,7 @@ class SRPGScene extends Phaser.Scene {
 
     container.add([bar, t1, t2]);
     container.setAlpha(0);
-    this.effectLayer.add(container);
+    this.uiLayer.add(container);
 
     this.tweens.add({
       targets: container,
@@ -2073,7 +2134,7 @@ class SRPGScene extends Phaser.Scene {
 
   showFloatingTip(message, duration = 1800) {
     if (this.activeTip) this.activeTip.destroy();
-    const tip = this.add.text(MAP_WIDTH / 2, 26, message, {
+    const tip = this.add.text(SCREEN_WIDTH / 2, 26, message, {
       fontSize: '14px',
       fontStyle: 'bold',
       color: '#fef08a',
@@ -2081,7 +2142,7 @@ class SRPGScene extends Phaser.Scene {
       padding: { x: 14, y: 8 }
     }).setOrigin(0.5);
     tip.setStroke('#000000', 2);
-    this.effectLayer.add(tip);
+    this.uiLayer.add(tip);
     this.activeTip = tip;
 
     this.tweens.add({
@@ -2095,6 +2156,10 @@ class SRPGScene extends Phaser.Scene {
 
   triggerVictory(reasonText) {
     this.state = 'GAME_OVER';
+    // 生存・戦死を問わず味方全員の成長値を次章へ保存する
+    this.units.filter(u => u.faction === 'player').forEach(u => {
+      CAMPAIGN.roster[u.id] = Object.fromEntries(CARRY_STATS.map(k => [k, u[k]]));
+    });
     window.sfx.victory();
     this.showEndGameModal(true, '🏆 STAGE CLEAR! (勝利)', reasonText);
   }
@@ -2109,11 +2174,11 @@ class SRPGScene extends Phaser.Scene {
     this.modalLayer.removeAll(true);
     this.clearHighlights();
 
-    const overlay = this.add.rectangle(0, 0, MAP_WIDTH, MAP_HEIGHT, 0x000000, 0.65).setOrigin(0, 0);
+    const overlay = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.65).setOrigin(0, 0);
     const w = 480;
     const h = 280;
-    const cx = Math.floor((MAP_WIDTH - w) / 2);
-    const cy = Math.floor((MAP_HEIGHT - h) / 2);
+    const cx = Math.floor((SCREEN_WIDTH - w) / 2);
+    const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
 
     const panel = this.add.rectangle(cx, cy, w, h, 0x0f172a, 0.98).setOrigin(0, 0);
     panel.setStrokeStyle(3, isVictory ? 0xffd166 : 0xef4444);
@@ -2141,11 +2206,15 @@ class SRPGScene extends Phaser.Scene {
       }
     ).setOrigin(0.5, 0);
 
+    // 勝利なら終了会話へ、敗北なら章開始時点の引き継ぎ状態でこの章をやり直す
+    const btnLabel = isVictory ? '▶ 物語を進める' : '🔄 この章をやり直す';
+
     const retryBtn = this.add.rectangle(cx + w / 2 - 110, cy + 198, 220, 48, 0x2563eb, 1).setOrigin(0, 0);
     retryBtn.setStrokeStyle(2, 0xfef08a);
     retryBtn.setInteractive({ useHandCursor: true });
+    retryBtn.setScrollFactor(0);
 
-    const retryLbl = this.add.text(cx + w / 2, cy + 198 + 24, '🔄 もう一度プレイする', {
+    const retryLbl = this.add.text(cx + w / 2, cy + 198 + 24, btnLabel, {
       fontSize: '16px',
       fontStyle: 'bold',
       color: '#ffffff'
@@ -2153,7 +2222,8 @@ class SRPGScene extends Phaser.Scene {
 
     retryBtn.on('pointerdown', () => {
       window.sfx.select();
-      this.scene.restart();
+      if (isVictory) this.scene.start('StoryScene', { stageIndex: this.stageIndex, part: 'post' });
+      else this.scene.restart({ stageIndex: this.stageIndex });
     });
 
     this.modalLayer.add([overlay, panel, title, sub, stats, retryBtn, retryLbl]);
@@ -2165,12 +2235,12 @@ class SRPGScene extends Phaser.Scene {
 // ============================================================================
 const config = {
   type: Phaser.AUTO,
-  width: MAP_WIDTH,
-  height: MAP_HEIGHT,
+  width: SCREEN_WIDTH,
+  height: SCREEN_HEIGHT,
   parent: 'game-container',
   backgroundColor: '#000000',
   pixelArt: true,
-  scene: [SRPGScene]
+  scene: [TitleScene, StoryScene, SRPGScene]
 };
 
 // Load static data (data/*.json) over HTTP before starting the game
@@ -2180,17 +2250,18 @@ async function loadGameData() {
     if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
     return res.json();
   };
-  const [maps, weapons, characters] = await Promise.all([
+  const [maps, weapons, characters, story] = await Promise.all([
     fetchJson('data/maps.json'),
     fetchJson('data/weapons.json'),
-    fetchJson('data/characters.json')
+    fetchJson('data/characters.json'),
+    fetchJson('data/story.json')
   ]);
   TERRAIN = maps.terrain;
-  STAGE_MAP = maps.stageMap;
-  GATE_POS = maps.gatePos;
+  STAGES = maps.stages;
   WEAPONS = weapons;
   CHARACTER_SPRITESHEETS = characters.spritesheets;
   INITIAL_UNITS = characters.units;
+  STORY = story;
 }
 
 window.addEventListener('DOMContentLoaded', async () => {

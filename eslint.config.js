@@ -36,6 +36,29 @@ module.exports = [
       'no-unassigned-vars': 'off',
     },
   },
+  // story.js（data.js の後・game.js の前に読み込まれる）
+  {
+    files: ['src/story.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      globals: {
+        ...globals.browser,
+        Phaser: 'readonly',
+        TILE_SIZE: 'readonly',
+        SCREEN_WIDTH: 'readonly',
+        SCREEN_HEIGHT: 'readonly',
+        STAGES: 'readonly',
+        STORY: 'readonly',
+      },
+    },
+    plugins: {
+      sonarjs,
+    },
+    rules: {
+      ...sharedRules,
+    },
+  },
   // 利用側ファイル
   {
     files: ['src/game.js'],
@@ -49,19 +72,30 @@ module.exports = [
         SoundManager: 'readonly',
         // src/data.js で定義
         TILE_SIZE: 'readonly',
+        SCREEN_WIDTH: 'readonly',
+        SCREEN_HEIGHT: 'readonly',
         MAP_COLS: 'readonly',
         MAP_ROWS: 'readonly',
         MAP_WIDTH: 'readonly',
         MAP_HEIGHT: 'readonly',
         TERRAIN: 'writable',
+        STAGES: 'writable',
+        CURRENT_STAGE: 'readonly',
         STAGE_MAP: 'writable',
         GATE_POS: 'writable',
         WEAPONS: 'writable',
         CHARACTER_SPRITESHEETS: 'writable',
         INITIAL_UNITS: 'writable',
+        STORY: 'writable',
         getWeaponTriangle: 'readonly',
         computeOneSideStats: 'readonly',
         calculateCombatForecast: 'readonly',
+        setStage: 'readonly',
+        // src/story.js で定義
+        TitleScene: 'readonly',
+        StoryScene: 'readonly',
+        CAMPAIGN: 'readonly',
+        CARRY_STATS: 'readonly',
       },
     },
     plugins: {
