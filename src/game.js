@@ -3,6 +3,8 @@
 // ============================================================================
 
 const INFO_WINDOW_WIDTH = 280;
+const DRAG_THRESHOLD = 8;       // この距離(px)を超えたらドラッグ扱い
+const CAMERA_KEY_SPEED = 600;   // キーによるカメラスクロール速度(px/秒)
 
 class SRPGScene extends Phaser.Scene {
   constructor() {
@@ -442,7 +444,13 @@ class SRPGScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: '#60a5fa'
     });
-    this.uiLayer.add([headerBox, this.turnText, this.phaseText]);
+    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD/矢印キー: カメラ移動', {
+      fontSize: '12px',
+      color: '#e2e8f0',
+      backgroundColor: '#0f172acc',
+      padding: { x: 6, y: 2 }
+    });
+    this.uiLayer.add([headerBox, this.turnText, this.phaseText, cameraHelp]);
 
     const half = (w - 4) / 2;
     this.dangerBtn = this.createHudButton(x, 54, half, 26, '⚠️ 危険範囲: OFF', 0x4c1d95, () => {
@@ -866,6 +874,19 @@ class SRPGScene extends Phaser.Scene {
   setupInputs() {
     // currentlyOver: ポインタ下の操作可能UI（ボタン・情報ウィンドウ）。UI上の操作はマップへ通さない
     this.input.on('pointermove', (pointer, currentlyOver) => {
+      // マップ上で左ボタンを押したまま閾値以上動かしたらドラッグ（カメラを逆方向へスクロール）
+      if (this.mapPressed && pointer.isDown) {
+        const dx = pointer.x - pointer.downX;
+        const dy = pointer.y - pointer.downY;
+        if (!this.dragging && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+          this.dragging = true;
+          this.dragStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
+        }
+        if (this.dragging) {
+          this.setCameraScroll(this.dragStartScroll.x - dx, this.dragStartScroll.y - dy);
+          return;
+        }
+      }
       if (currentlyOver.length > 0) return;
       const tx = Math.floor(pointer.worldX / TILE_SIZE);
       const ty = Math.floor(pointer.worldY / TILE_SIZE);
@@ -888,12 +909,25 @@ class SRPGScene extends Phaser.Scene {
         return;
       }
 
-      if (currentlyOver.length > 0) return;
+      // UI上の押下はマップ操作の起点にしない
+      this.mapPressed = currentlyOver.length === 0;
+      this.dragging = false;
+    });
+
+    // タイル指示は pointerup で発火。ドラッグだった場合は抑止する
+    this.input.on('pointerup', pointer => {
+      const wasMapPress = this.mapPressed;
+      const wasDragging = this.dragging;
+      this.mapPressed = false;
+      this.dragging = false;
+      if (!wasMapPress || wasDragging || pointer.button !== 0) return;
       const tx = Math.floor(pointer.worldX / TILE_SIZE);
       const ty = Math.floor(pointer.worldY / TILE_SIZE);
 
       this.handleTileClick(tx, ty);
     });
+
+    this.cameraKeys = this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT');
 
     this.input.keyboard.on('keydown-ESC', () => {
       this.handleCancel();
@@ -904,6 +938,26 @@ class SRPGScene extends Phaser.Scene {
     this.cursorX = tx;
     this.cursorY = ty;
     this.cursorBox.setPosition(tx * TILE_SIZE + 2, ty * TILE_SIZE + 2);
+  }
+
+  /** カメラを指定位置へスクロールする（マップ範囲でクランプ） */
+  setCameraScroll(x, y) {
+    this.cameras.main.setScroll(
+      Phaser.Math.Clamp(x, 0, Math.max(0, MAP_WIDTH - SCREEN_WIDTH)),
+      Phaser.Math.Clamp(y, 0, Math.max(0, MAP_HEIGHT - SCREEN_HEIGHT))
+    );
+  }
+
+  /** WASD / 矢印キーによるカメラスクロール（フレームレート非依存） */
+  update(time, delta) {
+    const k = this.cameraKeys;
+    if (!k) return;
+    const dx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
+    const dy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
+    if (dx === 0 && dy === 0) return;
+    const cam = this.cameras.main;
+    const step = CAMERA_KEY_SPEED * delta / 1000;
+    this.setCameraScroll(cam.scrollX + dx * step, cam.scrollY + dy * step);
   }
 
   /** 対象タイルが画面端から1タイル以上内側に入るよう、必要な分だけカメラをスクロールする（マップ端でクランプ） */
