@@ -96,6 +96,7 @@ module.exports = [
         StoryScene: 'readonly',
         CAMPAIGN: 'readonly',
         CARRY_STATS: 'readonly',
+        TITLE_MUSIC: 'readonly',
       },
     },
     plugins: {

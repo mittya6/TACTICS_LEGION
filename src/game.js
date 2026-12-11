@@ -20,6 +20,10 @@ class SRPGScene extends Phaser.Scene {
   preload() {
     this.generateTerrainTextures();
 
+    // 戦闘BGMと勝利ジングル（タイトル曲と同じ OGG。無くても cache.exists チェックで止まらない）
+    this.load.audio('battle', 'audio/battle.ogg');
+    this.load.audio('victory', 'audio/victory.ogg');
+
     // Load character spritesheets (32x32 per frame, 3 cols x 4 rows)
     Object.entries(CHARACTER_SPRITESHEETS).forEach(([key, sheet]) => {
       this.load.spritesheet(key, sheet.path, {
@@ -84,6 +88,9 @@ class SRPGScene extends Phaser.Scene {
     // Build HUD & info window
     this.buildHud();
     this.buildInfoWindow();
+
+    // 戦闘BGMを開始（タイトル曲は TitleScene の shutdown で止まっている）
+    this.setupBattleMusic();
 
     // Input Listeners
     this.setupInputs();
@@ -452,6 +459,22 @@ class SRPGScene extends Phaser.Scene {
     });
     this.uiLayer.add([headerBox, this.turnText, this.phaseText, cameraHelp]);
 
+    // 音楽 ON/OFF（タイトル画面の TITLE_MUSIC と連動。効果音のミュートとは独立）
+    this.musicButton = this.add.text(8, 6, '', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      backgroundColor: '#2563eb',
+      padding: { x: 10, y: 6 }
+    }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+    this.refreshMusicButton();
+    this.musicButton.on('pointerdown', () => {
+      TITLE_MUSIC.on = !TITLE_MUSIC.on;
+      this.refreshMusicButton();
+      this.syncBattleMusic();
+    });
+    this.uiLayer.add(this.musicButton);
+
     const half = (w - 4) / 2;
     this.dangerBtn = this.createHudButton(x, 54, half, 26, '⚠️ 危険範囲: OFF', 0x4c1d95, () => {
       if (this.state === 'ANIMATING' || this.state === 'ENEMY_PHASE') return;
@@ -473,6 +496,54 @@ class SRPGScene extends Phaser.Scene {
       this.clearHighlights();
       this.startEnemyPhase();
     });
+  }
+
+  // ==========================================================================
+  // 戦闘BGM・勝利ジングル（TitleScene の setupMusic / syncMusic の流儀を踏襲）
+  // ==========================================================================
+  /** 戦闘BGMの準備。再生はすぐ開始し、シーンを離れたら停止して破棄する */
+  setupBattleMusic() {
+    this.battleMusic = this.cache.audio.exists('battle') ? this.sound.add('battle', { loop: true }) : null;
+    this.victoryJingle = this.cache.audio.exists('victory') ? this.sound.add('victory') : null;
+    this.events.once('shutdown', () => {
+      this.sound.off('unlocked', this.syncBattleMusic, this);
+      this.sound.off('unlocked', this.playVictoryJingle, this);
+      if (this.battleMusic) this.battleMusic.destroy();
+      if (this.victoryJingle) this.victoryJingle.destroy();
+      this.battleMusic = null;
+      this.victoryJingle = null;
+    });
+    this.syncBattleMusic();
+  }
+
+  refreshMusicButton() {
+    this.musicButton.setText(TITLE_MUSIC.on ? '♪ ON' : '♪ OFF');
+  }
+
+  /** TITLE_MUSIC.on の状態に戦闘BGMの再生状態を合わせる。ロック中はアンロック完了を待つ */
+  syncBattleMusic() {
+    if (!this.battleMusic) return;
+    if (!TITLE_MUSIC.on) {
+      this.battleMusic.stop();
+    } else if (this.sound.locked) {
+      this.sound.once('unlocked', this.syncBattleMusic, this);
+    } else if (!this.battleMusic.isPlaying) {
+      this.battleMusic.play();
+    }
+  }
+
+  stopBattleMusic() {
+    this.sound.off('unlocked', this.syncBattleMusic, this);
+    if (this.battleMusic) this.battleMusic.stop();
+  }
+
+  playVictoryJingle() {
+    if (!this.victoryJingle) return;
+    if (this.sound.locked) {
+      this.sound.once('unlocked', this.playVictoryJingle, this);
+    } else if (!this.victoryJingle.isPlaying) {
+      this.victoryJingle.play();
+    }
   }
 
   createHudButton(x, y, w, h, text, color, onClick) {
@@ -2214,12 +2285,17 @@ class SRPGScene extends Phaser.Scene {
     this.units.filter(u => u.faction === 'player').forEach(u => {
       CAMPAIGN.roster[u.id] = Object.fromEntries(CARRY_STATS.map(k => [k, u[k]]));
     });
-    window.sfx.victory();
+    // 戦闘BGMを止め、勝利ジングルを1回鳴らす（音楽 OFF のときは従来の合成音ファンファーレ）
+    this.stopBattleMusic();
+    if (TITLE_MUSIC.on) this.playVictoryJingle();
+    else window.sfx.victory();
     this.showEndGameModal(true, '🏆 STAGE CLEAR! (勝利)', reasonText);
   }
 
   triggerDefeat(reasonText) {
     this.state = 'GAME_OVER';
+    // 戦闘BGMを止める。リトライ（scene.restart）で create が走り直し、戦闘BGM は再開する
+    this.stopBattleMusic();
     window.sfx.defeat();
     this.showEndGameModal(false, '💀 GAME OVER (敗北)', reasonText);
   }

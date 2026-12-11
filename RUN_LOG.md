@@ -67,3 +67,17 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 停止: シーンの `shutdown`（「はじめから」で StoryScene へ進む等）でサウンドを stop・破棄し、保留中の `unlocked` リスナーも解除。タイトルへ戻ると作り直し、再び最初の操作で再生。破棄＋再生成のため二重再生なし。
 - ADR 矛盾なし（ADR-0004: ビルド無し・Phaser 標準機能のみ）。新規 ADR なし。音声ファイルはコード直書きデータではなくアセットのため data/*.json 化はしていない。
 - 検証: `npm run lint` エラーなし。一時 HTTP サーバーで opening.ogg / opening.mid / src/*.js が 200（サーバーは停止済み）。ブラウザでの実再生は未確認。
+
+## 追記（2026-12-11）: 戦闘BGMと勝利ジングルの追加
+
+- ADR-0005「音楽仕様 — タイトル曲・戦闘曲・勝利ジングルとミュート連動」を新規追加（adr/README.md の一覧も更新）。既存 ADR は無変更。逸脱なし。
+- 作曲（Python 標準ライブラリのみで SMF format 1 を組み立て。オープニング曲の tools/generate_opening_midi.py と同じ流儀）:
+  - `tools/generate_battle_midi.py` → `audio/battle.mid`（D マイナー / 136 BPM / 24 小節 / 42.35 秒、再パースで format=1・6 トラック・ノート 757）。構成は導入・駆動(1-2) → 主題A(3-10、トランペット) → 主題B(11-18、ホルン主旋律、後半はトランペットとオクターブ重ね) → 再現・終止(19-24)。最終小節は Dm で解決し冒頭へループ可能。楽器はトランペット/フレンチホルン/ストリングス（8分アルペジオで駆動）/チェロ（8分パルス）/打楽器（キック＋スネア＋ハット、クラッシュ）。
+  - `tools/generate_victory_midi.py` → `audio/victory.mid`（D メジャー / 120 BPM / 4 小節 / 8.00 秒、ノート 48）。短いファンファーレ（トランペット＋ホルンの3度ハーモニー、ストリングス、ティンパニ＋クラッシュ）。
+  - レンダリング: FluidSynth + FluidR3_GM フォント（/usr/share/sounds/sf2/FluidR3_GM.sf2、apt で fluidsynth / fluid-soundfont-gm をインストール）→ WAV → ffmpeg（libvorbis -q:a 5）。FluidSynth の残響テールが約 8 秒付くため、戦闘曲は無音検出で 43.1 秒に切り詰め＋末尾 0.4 秒フェードアウト（ループ時の違和感を抑える）、勝利ジングルは 9.0 秒に切り詰め。`audio/battle.ogg`（849,099 bytes）、`audio/victory.ogg`（163,294 bytes）。
+- 配線（変更は src/game.js のみ。TitleScene の setupMusic / syncMusic の流儀を踏襲）:
+  - SRPGScene の preload で battle / victory を load.audio、create で setupBattleMusic() を呼び戦闘BGMをループ開始。タイトル曲は TitleScene の shutdown で既に止まっている。
+  - 音楽 ON/OFF は story.js の TITLE_MUSIC.on と連動（eslint.config.js の game.js 用 globals に TITLE_MUSIC を追加）。HUD 左上に「♪ ON/OFF」ボタンを追加し、戦闘中も切り替え可能。効果音のミュート（sfx.muted）とは独立のまま。
+  - 勝利（triggerVictory）: 戦闘BGM を止め、勝利ジングルを1回鳴らす。音楽 OFF のときは従来の合成音ファンファーレ（sfx.victory()）が鳴る。敗北（triggerDefeat）: 戦闘BGM を止め、sfx.defeat() は残す。リトライ（scene.restart）で create が走り直し戦闘BGM は再開。シーン離脱時は shutdown で戦闘BGM・ジングルを破棄し unlocked リスナーも解除（鳴り残しなし）。
+- 検証: `npm run lint` エラーなし、`node --check src/*.js` 全て構文エラーなし。一時 HTTP サーバーで audio/battle.ogg / victory.ogg / battle.mid / victory.mid / src/*.js / index.html が全て 200（サーバーは停止済み）。ブラウザでの実再生は未確認。
+- 実施メモ: 当初は Claude Code ヘッドレスで作曲させる予定だったが、このセッションからは Anthropic API への通信がポリシーで拒否され（403 policy_denied、2回確認）、Claude Code が起動できなかったため、同じ手順を直接実施した。
