@@ -50,6 +50,7 @@ module.exports = [
         SCREEN_HEIGHT: 'readonly',
         STAGES: 'readonly',
         STORY: 'readonly',
+        AUDIO_SETTINGS: 'readonly',
       },
     },
     plugins: {
@@ -96,7 +97,8 @@ module.exports = [
         StoryScene: 'readonly',
         CAMPAIGN: 'readonly',
         CARRY_STATS: 'readonly',
-        TITLE_MUSIC: 'readonly',
+        ConfigScene: 'readonly',
+        AUDIO_SETTINGS: 'readonly',
       },
     },
     plugins: {

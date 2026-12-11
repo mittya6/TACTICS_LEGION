@@ -91,3 +91,12 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 注意点: Phaser の zoom はカメラ中心基準で、画面左上のワールド座標は scroll＋(画面−画面÷zoom)/2（zoom 0.8 で scroll−96）。setBounds のクランプも同じ基準なので、手動クランプも同じオフセット（viewOffset()）で揃えた。競合なし。pointer.worldX は最前面の UI カメラ基準になってしまうため使わない。
 - マップサイズ確認: 全章（1280×960 / 1408×1024 / 1536×1152）は表示範囲 960×720 より大きく、クランプは従来どおり機能する。
 - 検証: `npm run lint` エラーなし、`node --check src/*.js` 全て OK。ローカル HTTP サーバーで主要リソース 200。Playwright(Chromium headless)で第1章を実機確認: zoom 0.8・カメラ2台・表示範囲 960×720、マップ四隅でクランプ、ドラッグ（-100,-50 → +125,+62.5）、8px 未満はドラッグにならない、キー移動、ユニットのクリック選択、HUD ボタン（♪）のクリック、JS エラーなし。第2・3章と行動メニュー・戦闘予測の目視は未実施。
+
+## 追記（2026-12-12）: 音量コンフィグ画面（ConfigScene）
+
+- ADR-0007「音量コンフィグ画面」を新規追加（adr/README.md の一覧に行を追加）。ADR-0005 のトグル仕様（♪ トグル連動・効果音ミュート独立）を置き換えるが、依頼者の明示指示により **ADR-0005 のファイル（ステータス行含む）は無変更**、README の ADR-0005 の行も無変更。他の ADR（0001〜0004, 0006）との矛盾なし。
+- `src/sound.js`: `AUDIO_SETTINGS`（master/bgm/se、bgmVolume/seVolume/set、BGM 登録制 registerBgm/unregisterBgm/applyBgmVolumes、localStorage `emblem-of-phaser-audio-settings` に 0〜100 の整数%で保存、読み込みは定義直後に1回・try/catch）を追加。`playTone`/`playNoise` は vol×seVolume() で鳴らし、0 以下なら return。`muted`/`toggleMute()` を削除（grep で他に参照が無いことを確認済み）。
+- `src/story.js`: `TITLE_MUSIC` を廃止。TitleScene の ♪ ボタンを「⚙ コンフィグ」ボタン（右上、同じ見た目）に置換し、タイトル曲を registerBgm（shutdown では destroy 前に unregister）。syncMusic は「最初の操作済みなら再生」のみ。`ConfigScene`（pause 式モーダル、スライダー3本、SE はドラッグ終了で select 音、閉じる / ESC）を追加。
+- `src/game.js`: HUD の ♪ と効果音ボタン・refreshMusicButton を削除、左上に「⚙ コンフィグ」ボタンを追加（左クリックのみ）。危険範囲ボタンは右カラム全幅。戦闘BGM・勝利ジングルを registerBgm/unregister。syncBattleMusic はアンロック済みなら再生のみ。勝利時は `AUDIO_SETTINGS.bgmVolume() > 0` でジングル / 合成ファンファーレを切替。Phaser config に ConfigScene を追加。
+- `eslint.config.js`: story.js / game.js の globals を更新（TITLE_MUSIC 削除、AUDIO_SETTINGS・ConfigScene 追加）。eslint-disable・complexity 変更なし（未使用 catch 変数は `catch {` で回避）。
+- 検証: `npm run lint` エラーなし、`node --check src/*.js` OK、一時 HTTP サーバーで指定14リソースすべて 200（停止済み）。Playwright(headless)で、タイトルにコンフィグあり・♪ なし、ConfigScene 起動で TitleScene が pause・スライダー3本、BGM ドラッグで AUDIO_SETTINGS.bgm=0.5・localStorage `{master:100,bgm:50,se:100}`・曲の volume 0.5、閉じると resume、リロード後も 0.5 保持、SRPGScene（第1章）に ♪/効果音が無く コンフィグあり・開くと pause・閉じると resume、JS エラーなし。実際の音は未確認。

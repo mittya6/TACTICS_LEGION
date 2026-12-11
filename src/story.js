@@ -1,15 +1,12 @@
 // ============================================================================
 // Title / Story Scenes & Campaign State (carry-over between chapters)
 // ============================================================================
-/* exported TitleScene, StoryScene, CAMPAIGN, CARRY_STATS */
+/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS */
 
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
 // 敗北後のやり直しは常に章開始時点の状態から始まる
 const CAMPAIGN = { roster: {} };
 const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
-
-// タイトル画面の音楽 ON/OFF（効果音の sfx.muted とは独立。タイトルへ戻っても保持する）
-const TITLE_MUSIC = { on: true };
 
 /** Adds a background image scaled to cover the screen. Returns false if the texture failed to load */
 function addCoverImage(scene, key, alpha) {
@@ -78,31 +75,35 @@ class TitleScene extends Phaser.Scene {
   setupMusic() {
     this.music = this.cache.audio.exists('opening') ? this.sound.add('opening', { loop: true }) : null;
     this.musicStarted = false;
-    this.musicButton = this.add.text(SCREEN_WIDTH - 16, 16, '', {
-      fontSize: '16px',
-      fontStyle: 'bold',
-      color: '#ffffff',
-      backgroundColor: '#2563eb',
-      padding: { x: 10, y: 6 }
-    }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
-    this.refreshMusicButton();
-    this.musicButton.on('pointerdown', () => {
-      TITLE_MUSIC.on = !TITLE_MUSIC.on;
-      this.refreshMusicButton();
-      this.syncMusic();
-    });
+    if (this.music) AUDIO_SETTINGS.registerBgm(this.music);
+    this.addConfigButton();
 
     this.input.once('pointerdown', () => this.onFirstInput());
     this.input.keyboard.once('keydown', () => this.onFirstInput());
     this.events.once('shutdown', () => {
       this.sound.off('unlocked', this.syncMusic, this);
-      if (this.music) this.music.destroy();
+      if (this.music) {
+        AUDIO_SETTINGS.unregisterBgm(this.music);
+        this.music.destroy();
+      }
       this.music = null;
     });
   }
 
-  refreshMusicButton() {
-    this.musicButton.setText(TITLE_MUSIC.on ? '♪ ON' : '♪ OFF');
+  /** 右上のコンフィグボタン。ConfigScene を重ねて開き、タイトルは pause する */
+  addConfigButton() {
+    this.add.text(SCREEN_WIDTH - 16, 16, '⚙ コンフィグ', {
+      fontSize: '16px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      backgroundColor: '#2563eb',
+      padding: { x: 10, y: 6 }
+    }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+      window.sfx.select();
+      this.scene.pause();
+      this.scene.launch('ConfigScene', { caller: 'TitleScene' });
+      this.scene.bringToTop('ConfigScene');
+    });
   }
 
   onFirstInput() {
@@ -110,12 +111,10 @@ class TitleScene extends Phaser.Scene {
     this.syncMusic();
   }
 
-  /** ON/OFF と「最初の操作済み」の状態に再生状態を合わせる。ロック中は Phaser のアンロック完了を待つ */
+  /** 「最初の操作済み」なら再生する（音量は AUDIO_SETTINGS 側）。ロック中は Phaser のアンロック完了を待つ */
   syncMusic() {
-    if (!this.music) return;
-    if (!this.musicStarted || !TITLE_MUSIC.on) {
-      this.music.stop();
-    } else if (this.sound.locked) {
+    if (!this.music || !this.musicStarted) return;
+    if (this.sound.locked) {
       this.sound.once('unlocked', this.syncMusic, this);
     } else if (!this.music.isPlaying) {
       this.music.play();
@@ -242,5 +241,99 @@ class StoryScene extends Phaser.Scene {
       lineSpacing: 8
     }).setOrigin(0.5);
     addTextButton(this, 410, 'タイトルへ戻る', () => this.scene.start('TitleScene'));
+  }
+}
+
+const CONFIG_SLIDERS = [
+  { key: 'master', label: 'マスター' },
+  { key: 'bgm', label: 'BGM' },
+  { key: 'se', label: 'SE' }
+];
+const SLIDER_TRACK_W = 240;
+const SLIDER_TRACK_H = 12;
+
+/** 音量コンフィグのモーダル。呼び出し元シーンは pause されており、閉じると resume する（ADR-0007） */
+class ConfigScene extends Phaser.Scene {
+  constructor() {
+    super({ key: 'ConfigScene' });
+  }
+
+  init(data) {
+    this.caller = data.caller;
+  }
+
+  create() {
+    const cx = SCREEN_WIDTH / 2;
+    const cy = SCREEN_HEIGHT / 2;
+    // 全面オーバーレイ（下へのクリックを遮断）
+    this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.6).setOrigin(0, 0).setInteractive();
+    this.add.rectangle(cx, cy, 460, 320, 0x0f172a, 0.98).setStrokeStyle(3, 0xffd166);
+    this.add.text(cx, cy - 130, 'コンフィグ', {
+      fontSize: '26px',
+      fontStyle: 'bold',
+      color: '#ffd166'
+    }).setOrigin(0.5);
+
+    this.dragging = null;
+    this.sliders = CONFIG_SLIDERS.map((def, i) => this.buildSlider(def, cy - 70 + i * 56));
+
+    this.input.on('pointermove', pointer => this.dragTo(pointer));
+    this.input.on('pointerup', () => this.endDrag());
+    this.input.keyboard.on('keydown-ESC', () => this.close());
+    this.buildCloseButton(cx, cy + 124);
+  }
+
+  buildSlider(def, y) {
+    const trackX = SCREEN_WIDTH / 2 - 90; // トラック左端
+    this.add.text(SCREEN_WIDTH / 2 - 200, y, def.label, { fontSize: '18px', color: '#f8fafc' }).setOrigin(0, 0.5);
+    this.add.rectangle(trackX, y, SLIDER_TRACK_W, SLIDER_TRACK_H, 0x334155, 1)
+      .setOrigin(0, 0.5).setStrokeStyle(1, 0x94a3b8);
+    const fill = this.add.rectangle(trackX, y, 0, SLIDER_TRACK_H, 0x60a5fa, 1).setOrigin(0, 0.5);
+    const knob = this.add.circle(trackX, y, 10, 0xffffff, 1).setStrokeStyle(2, 0x2563eb);
+    const pct = this.add.text(SCREEN_WIDTH / 2 + 200, y, '', { fontSize: '18px', color: '#f8fafc' }).setOrigin(1, 0.5);
+    const slider = { key: def.key, trackX, fill, knob, pct };
+    // 行全体（ラベル〜トラック周辺）を押下の判定範囲にする
+    this.add.rectangle(trackX + SLIDER_TRACK_W / 2, y, SLIDER_TRACK_W + 30, 36, 0xffffff, 0.001)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', pointer => {
+        this.dragging = slider;
+        this.dragTo(pointer);
+      });
+    this.refreshSlider(slider);
+    return slider;
+  }
+
+  refreshSlider(slider) {
+    const v = AUDIO_SETTINGS[slider.key];
+    slider.fill.width = SLIDER_TRACK_W * v;
+    slider.knob.x = slider.trackX + SLIDER_TRACK_W * v;
+    slider.pct.setText(`${Math.round(v * 100)}%`);
+  }
+
+  dragTo(pointer) {
+    const slider = this.dragging;
+    if (!slider) return;
+    AUDIO_SETTINGS.set(slider.key, (pointer.x - slider.trackX) / SLIDER_TRACK_W);
+    this.refreshSlider(slider);
+  }
+
+  endDrag() {
+    const slider = this.dragging;
+    this.dragging = null;
+    // SE はドラッグ終了時に鳴らして新しい音量を確認できるようにする
+    if (slider && slider.key === 'se') window.sfx.select();
+  }
+
+  buildCloseButton(x, y) {
+    const btn = this.add.rectangle(x, y, 160, 40, 0x2563eb, 1).setStrokeStyle(2, 0xfef08a);
+    btn.setInteractive({ useHandCursor: true });
+    btn.on('pointerdown', () => this.close());
+    this.add.text(x, y, '閉じる', { fontSize: '18px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
+  }
+
+  close() {
+    window.sfx.cancel();
+    this.scene.resume(this.caller);
+    this.scene.stop();
   }
 }

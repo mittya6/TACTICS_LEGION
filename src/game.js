@@ -460,35 +460,32 @@ class SRPGScene extends Phaser.Scene {
     });
     this.uiLayer.add([headerBox, this.turnText, this.phaseText, cameraHelp]);
 
-    // 音楽 ON/OFF（タイトル画面の TITLE_MUSIC と連動。効果音のミュートとは独立）
-    this.musicButton = this.add.text(8, 6, '', {
+    // コンフィグボタン（ConfigScene を開く。呼び出し元の戦闘は pause される）
+    const configBtn = this.add.text(8, 6, '⚙ コンフィグ', {
       fontSize: '16px',
       fontStyle: 'bold',
       color: '#ffffff',
       backgroundColor: '#2563eb',
       padding: { x: 10, y: 6 }
     }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
-    this.refreshMusicButton();
-    this.musicButton.on('pointerdown', () => {
-      TITLE_MUSIC.on = !TITLE_MUSIC.on;
-      this.refreshMusicButton();
-      this.syncBattleMusic();
+    configBtn.setScrollFactor(0); // コンテナ内の入力判定は自身の scrollFactor を見る
+    configBtn.on('pointerdown', pointer => {
+      // 左ボタンのみ発火（createHudButton と同じガード）
+      if (!pointer.leftButtonDown()) return;
+      window.sfx.select();
+      this.scene.pause();
+      this.scene.launch('ConfigScene', { caller: 'SRPGScene' });
+      this.scene.bringToTop('ConfigScene');
     });
-    this.uiLayer.add(this.musicButton);
+    this.uiLayer.add(configBtn);
 
-    const half = (w - 4) / 2;
-    this.dangerBtn = this.createHudButton(x, 54, half, 26, '⚠️ 危険範囲: OFF', 0x4c1d95, () => {
+    this.dangerBtn = this.createHudButton(x, 54, w, 26, '⚠️ 危険範囲: OFF', 0x4c1d95, () => {
       if (this.state === 'ANIMATING' || this.state === 'ENEMY_PHASE') return;
       window.sfx.select();
       this.showDangerZone = !this.showDangerZone;
       this.dangerBtn.label.setText(this.showDangerZone ? '⚠️ 危険範囲: ON' : '⚠️ 危険範囲: OFF');
       this.dangerBtn.bg.setFillStyle(this.showDangerZone ? 0x7c3aed : 0x4c1d95);
       this.refreshDangerZone();
-    });
-
-    this.soundBtn = this.createHudButton(x + half + 4, 54, half, 26, '🔊 効果音: ON', 0x334155, () => {
-      const muted = window.sfx.toggleMute();
-      this.soundBtn.label.setText(muted ? '🔇 効果音: OFF' : '🔊 効果音: ON');
     });
 
     this.endTurnBtn = this.createHudButton(x, 84, w, 28, '⏭️ ターン終了 (END TURN)', 0x1d4ed8, () => {
@@ -506,9 +503,14 @@ class SRPGScene extends Phaser.Scene {
   setupBattleMusic() {
     this.battleMusic = this.cache.audio.exists('battle') ? this.sound.add('battle', { loop: true }) : null;
     this.victoryJingle = this.cache.audio.exists('victory') ? this.sound.add('victory') : null;
+    if (this.battleMusic) AUDIO_SETTINGS.registerBgm(this.battleMusic);
+    if (this.victoryJingle) AUDIO_SETTINGS.registerBgm(this.victoryJingle);
     this.events.once('shutdown', () => {
       this.sound.off('unlocked', this.syncBattleMusic, this);
       this.sound.off('unlocked', this.playVictoryJingle, this);
+      // destroy の前に登録を解除する
+      if (this.battleMusic) AUDIO_SETTINGS.unregisterBgm(this.battleMusic);
+      if (this.victoryJingle) AUDIO_SETTINGS.unregisterBgm(this.victoryJingle);
       if (this.battleMusic) this.battleMusic.destroy();
       if (this.victoryJingle) this.victoryJingle.destroy();
       this.battleMusic = null;
@@ -517,16 +519,10 @@ class SRPGScene extends Phaser.Scene {
     this.syncBattleMusic();
   }
 
-  refreshMusicButton() {
-    this.musicButton.setText(TITLE_MUSIC.on ? '♪ ON' : '♪ OFF');
-  }
-
-  /** TITLE_MUSIC.on の状態に戦闘BGMの再生状態を合わせる。ロック中はアンロック完了を待つ */
+  /** 戦闘BGMを再生する（音量は AUDIO_SETTINGS 側で制御）。ロック中はアンロック完了を待つ */
   syncBattleMusic() {
     if (!this.battleMusic) return;
-    if (!TITLE_MUSIC.on) {
-      this.battleMusic.stop();
-    } else if (this.sound.locked) {
+    if (this.sound.locked) {
       this.sound.once('unlocked', this.syncBattleMusic, this);
     } else if (!this.battleMusic.isPlaying) {
       this.battleMusic.play();
@@ -2333,7 +2329,7 @@ class SRPGScene extends Phaser.Scene {
     });
     // 戦闘BGMを止め、勝利ジングルを1回鳴らす（音楽 OFF のときは従来の合成音ファンファーレ）
     this.stopBattleMusic();
-    if (TITLE_MUSIC.on) this.playVictoryJingle();
+    if (AUDIO_SETTINGS.bgmVolume() > 0) this.playVictoryJingle();
     else window.sfx.victory();
     this.showEndGameModal(true, '🏆 STAGE CLEAR! (勝利)', reasonText);
   }
@@ -2416,7 +2412,7 @@ const config = {
   parent: 'game-container',
   backgroundColor: '#000000',
   pixelArt: true,
-  scene: [TitleScene, StoryScene, SRPGScene]
+  scene: [TitleScene, StoryScene, SRPGScene, ConfigScene]
 };
 
 // Load static data (data/*.json) over HTTP before starting the game

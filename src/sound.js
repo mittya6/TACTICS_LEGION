@@ -1,11 +1,72 @@
 // ============================================================================
 // Retro SRPG Sound Synthesizer (Web Audio API)
 // ============================================================================
-/* exported SoundManager */
+/* exported SoundManager, AUDIO_SETTINGS */
+
+// 音量設定（マスター / BGM / SE、いずれも 0〜1）。localStorage に 0〜100 の整数（%）で保存する。
+// BGM は registerBgm で登録しておくと、音量変更が再生中の曲にも即時反映される
+const AUDIO_SETTINGS_KEY = 'emblem-of-phaser-audio-settings';
+const AUDIO_SETTINGS = {
+  master: 1,
+  bgm: 1,
+  se: 1,
+  bgmSounds: new Set(),
+
+  bgmVolume() {
+    return this.master * this.bgm;
+  },
+
+  seVolume() {
+    return this.master * this.se;
+  },
+
+  set(key, value) {
+    this[key] = Math.min(1, Math.max(0, value));
+    this.save();
+    this.applyBgmVolumes();
+  },
+
+  registerBgm(sound) {
+    this.bgmSounds.add(sound);
+    sound.setVolume(this.bgmVolume());
+  },
+
+  unregisterBgm(sound) {
+    this.bgmSounds.delete(sound);
+  },
+
+  applyBgmVolumes() {
+    this.bgmSounds.forEach(sound => sound.setVolume(this.bgmVolume()));
+  },
+
+  save() {
+    try {
+      const data = {};
+      ['master', 'bgm', 'se'].forEach(k => {
+        data[k] = Math.round(this[k] * 100);
+      });
+      localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify(data));
+    } catch {
+      // localStorage が使えない環境では保存せずに動く
+    }
+  },
+
+  load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(AUDIO_SETTINGS_KEY));
+      ['master', 'bgm', 'se'].forEach(k => {
+        if (data && Number.isFinite(data[k])) this[k] = Math.min(1, Math.max(0, data[k] / 100));
+      });
+    } catch {
+      // 読み込めないときはデフォルト値のまま
+    }
+  }
+};
+AUDIO_SETTINGS.load();
+
 class SoundManager {
   constructor() {
     this.ctx = null;
-    this.muted = false;
   }
 
   init() {
@@ -20,13 +81,9 @@ class SoundManager {
     }
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
-    return this.muted;
-  }
-
-  playTone(freq, type, duration, delay = 0, vol = 0.12, slideTo = null) {
-    if (this.muted) return;
+  playTone(freq, type, duration, delay = 0, baseVol = 0.12, slideTo = null) {
+    const vol = baseVol * AUDIO_SETTINGS.seVolume();
+    if (vol <= 0) return;
     this.init();
     if (!this.ctx) return;
 
@@ -50,8 +107,9 @@ class SoundManager {
     osc.stop(now + duration + 0.02);
   }
 
-  playNoise(duration, delay = 0, vol = 0.15) {
-    if (this.muted) return;
+  playNoise(duration, delay = 0, baseVol = 0.15) {
+    const vol = baseVol * AUDIO_SETTINGS.seVolume();
+    if (vol <= 0) return;
     this.init();
     if (!this.ctx) return;
 
