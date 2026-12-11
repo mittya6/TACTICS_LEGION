@@ -4,7 +4,8 @@
 
 const INFO_WINDOW_WIDTH = 280;
 const DRAG_THRESHOLD = 8;       // この距離(px)を超えたらドラッグ扱い
-const CAMERA_KEY_SPEED = 600;   // キーによるカメラスクロール速度(px/秒)
+const CAMERA_KEY_SPEED = 600;   // キーによるカメラスクロール速度(画面px/秒)
+const CAMERA_ZOOM = 0.8;        // 戦闘シーンのカメラ倍率（ADR-0006）。UI は専用カメラで等倍
 
 class SRPGScene extends Phaser.Scene {
   constructor() {
@@ -63,8 +64,6 @@ class SRPGScene extends Phaser.Scene {
 
     // HUD・情報ウィンドウ・モーダルは画面固定。マップ全体をカメラでスクロールする
     [this.uiLayer, this.infoLayer, this.modalLayer].forEach(layer => layer.setScrollFactor(0));
-    this.cameras.main.setBounds(0, 0, MAP_WIDTH, MAP_HEIGHT);
-
     // Build Map
     this.buildMap();
 
@@ -80,6 +79,8 @@ class SRPGScene extends Phaser.Scene {
       yoyo: true,
       repeat: -1
     });
+
+    this.setupCameras();
 
     // Spawn Units
     this.units = [];
@@ -940,6 +941,43 @@ class SRPGScene extends Phaser.Scene {
   }
 
   // ==========================================================================
+  // 5b. Cameras（メインカメラ zoom ＋ UI 専用カメラ）
+  // ==========================================================================
+  /**
+   * メインカメラにだけ zoom をかけ、UI は等倍の専用カメラで描く。
+   * ignore はコンテナ自身の cameraFilter に立てる（後から追加される子も描画・入力判定の対象外になる）
+   */
+  setupCameras() {
+    const main = this.cameras.main;
+    main.setZoom(CAMERA_ZOOM);
+    main.setBounds(0, 0, MAP_WIDTH, MAP_HEIGHT);
+    this.uiCamera = this.cameras.add(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    const uiLayers = [this.uiLayer, this.infoLayer, this.modalLayer];
+    const worldLayers = [
+      this.mapLayer, this.highlightLayer, this.dangerLayer, this.pathLayer,
+      this.unitLayer, this.effectLayer, this.cursorBox
+    ];
+    uiLayers.forEach(layer => { layer.cameraFilter |= main.id; });
+    worldLayers.forEach(layer => { layer.cameraFilter |= this.uiCamera.id; });
+  }
+
+  /**
+   * Phaser の zoom はカメラ中心基準なので、画面左上に見えるワールド座標は scroll + この値になる。
+   * setBounds のクランプもこの基準で動くため、手動クランプも同じ基準に揃える
+   */
+  viewOffset() {
+    return {
+      x: (SCREEN_WIDTH - SCREEN_WIDTH / CAMERA_ZOOM) / 2,
+      y: (SCREEN_HEIGHT - SCREEN_HEIGHT / CAMERA_ZOOM) / 2
+    };
+  }
+
+  /** メインカメラ基準のポインタ位置（ワールド座標）。最前面の UI カメラ基準の pointer.worldX は使わない */
+  pointerWorld(pointer) {
+    return this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+  }
+
+  // ==========================================================================
   // 6. Input Handling & Player Interaction Flow
   // ==========================================================================
   setupInputs() {
@@ -947,20 +985,21 @@ class SRPGScene extends Phaser.Scene {
     this.input.on('pointermove', (pointer, currentlyOver) => {
       // マップ上で左ボタンを押したまま閾値以上動かしたらドラッグ（カメラを逆方向へスクロール）
       if (this.mapPressed && pointer.isDown) {
-        const dx = pointer.x - pointer.downX;
+        const dx = pointer.x - pointer.downX; // 画面px（閾値判定用）
         const dy = pointer.y - pointer.downY;
         if (!this.dragging && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
           this.dragging = true;
           this.dragStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
         }
         if (this.dragging) {
-          this.setCameraScroll(this.dragStartScroll.x - dx, this.dragStartScroll.y - dy);
+          this.setCameraScroll(this.dragStartScroll.x - dx / CAMERA_ZOOM, this.dragStartScroll.y - dy / CAMERA_ZOOM);
           return;
         }
       }
       if (currentlyOver.length > 0) return;
-      const tx = Math.floor(pointer.worldX / TILE_SIZE);
-      const ty = Math.floor(pointer.worldY / TILE_SIZE);
+      const world = this.pointerWorld(pointer);
+      const tx = Math.floor(world.x / TILE_SIZE);
+      const ty = Math.floor(world.y / TILE_SIZE);
 
       if (this.cursorX !== tx || this.cursorY !== ty) {
         this.updateCursor(tx, ty);
@@ -992,8 +1031,9 @@ class SRPGScene extends Phaser.Scene {
       this.mapPressed = false;
       this.dragging = false;
       if (!wasMapPress || wasDragging || pointer.button !== 0) return;
-      const tx = Math.floor(pointer.worldX / TILE_SIZE);
-      const ty = Math.floor(pointer.worldY / TILE_SIZE);
+      const world = this.pointerWorld(pointer);
+      const tx = Math.floor(world.x / TILE_SIZE);
+      const ty = Math.floor(world.y / TILE_SIZE);
 
       this.handleTileClick(tx, ty);
     });
@@ -1013,9 +1053,12 @@ class SRPGScene extends Phaser.Scene {
 
   /** カメラを指定位置へスクロールする（マップ範囲でクランプ） */
   setCameraScroll(x, y) {
+    const off = this.viewOffset();
+    const viewW = SCREEN_WIDTH / CAMERA_ZOOM;
+    const viewH = SCREEN_HEIGHT / CAMERA_ZOOM;
     this.cameras.main.setScroll(
-      Phaser.Math.Clamp(x, 0, Math.max(0, MAP_WIDTH - SCREEN_WIDTH)),
-      Phaser.Math.Clamp(y, 0, Math.max(0, MAP_HEIGHT - SCREEN_HEIGHT))
+      Phaser.Math.Clamp(x, -off.x, Math.max(-off.x, MAP_WIDTH - viewW - off.x)),
+      Phaser.Math.Clamp(y, -off.y, Math.max(-off.y, MAP_HEIGHT - viewH - off.y))
     );
   }
 
@@ -1027,19 +1070,20 @@ class SRPGScene extends Phaser.Scene {
     const dy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
     if (dx === 0 && dy === 0) return;
     const cam = this.cameras.main;
-    const step = CAMERA_KEY_SPEED * delta / 1000;
+    const step = CAMERA_KEY_SPEED * delta / 1000 / CAMERA_ZOOM; // 画面上の体感速度を一定に保つ
     this.setCameraScroll(cam.scrollX + dx * step, cam.scrollY + dy * step);
   }
 
   /** 対象タイルが画面端から1タイル以上内側に入るよう、必要な分だけカメラをスクロールする（マップ端でクランプ） */
   scrollToTile(tx, ty) {
     const cam = this.cameras.main;
-    const x = Phaser.Math.Clamp(cam.scrollX, (tx + 2) * TILE_SIZE - SCREEN_WIDTH, (tx - 1) * TILE_SIZE);
-    const y = Phaser.Math.Clamp(cam.scrollY, (ty + 2) * TILE_SIZE - SCREEN_HEIGHT, (ty - 1) * TILE_SIZE);
-    cam.setScroll(
-      Phaser.Math.Clamp(x, 0, MAP_WIDTH - SCREEN_WIDTH),
-      Phaser.Math.Clamp(y, 0, MAP_HEIGHT - SCREEN_HEIGHT)
-    );
+    const off = this.viewOffset();
+    const viewW = SCREEN_WIDTH / CAMERA_ZOOM;
+    const viewH = SCREEN_HEIGHT / CAMERA_ZOOM;
+    // 画面左上に見えているワールド座標（scroll + オフセット）で判定する
+    const x = Phaser.Math.Clamp(cam.scrollX + off.x, (tx + 2) * TILE_SIZE - viewW, (tx - 1) * TILE_SIZE);
+    const y = Phaser.Math.Clamp(cam.scrollY + off.y, (ty + 2) * TILE_SIZE - viewH, (ty - 1) * TILE_SIZE);
+    this.setCameraScroll(x - off.x, y - off.y);
   }
 
   handleCancel() {
@@ -1343,10 +1387,12 @@ class SRPGScene extends Phaser.Scene {
     const menuH = buttons.length * (btnH + 6) + pad * 2 - 6;
 
     // modalLayer は画面固定なので、ユニットの画面上の位置に変換する
+    // 画面座標 = (ワールド座標 - 画面左上のワールド座標) × zoom
     const cam = this.cameras.main;
-    const screenX = unit.x * TILE_SIZE - cam.scrollX;
-    const screenY = unit.y * TILE_SIZE - cam.scrollY;
-    let mx = screenX + TILE_SIZE + 8;
+    const off = this.viewOffset();
+    const screenX = (unit.x * TILE_SIZE - (cam.scrollX + off.x)) * CAMERA_ZOOM;
+    const screenY = (unit.y * TILE_SIZE - (cam.scrollY + off.y)) * CAMERA_ZOOM;
+    let mx = screenX + TILE_SIZE * CAMERA_ZOOM + 8;
     if (mx + menuW > SCREEN_WIDTH - 8) {
       mx = screenX - menuW - 8;
     }

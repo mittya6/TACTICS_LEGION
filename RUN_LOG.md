@@ -81,3 +81,13 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
   - 勝利（triggerVictory）: 戦闘BGM を止め、勝利ジングルを1回鳴らす。音楽 OFF のときは従来の合成音ファンファーレ（sfx.victory()）が鳴る。敗北（triggerDefeat）: 戦闘BGM を止め、sfx.defeat() は残す。リトライ（scene.restart）で create が走り直し戦闘BGM は再開。シーン離脱時は shutdown で戦闘BGM・ジングルを破棄し unlocked リスナーも解除（鳴り残しなし）。
 - 検証: `npm run lint` エラーなし、`node --check src/*.js` 全て構文エラーなし。一時 HTTP サーバーで audio/battle.ogg / victory.ogg / battle.mid / victory.mid / src/*.js / index.html が全て 200（サーバーは停止済み）。ブラウザでの実再生は未確認。
 - 実施メモ: 当初は Claude Code ヘッドレスで作曲させる予定だったが、このセッションからは Anthropic API への通信がポリシーで拒否され（403 policy_denied、2回確認）、Claude Code が起動できなかったため、同じ手順を直接実施した。
+
+## 追記（2026-12-11）: 戦闘シーンのカメラ zoom 0.8
+
+- ADR-0006「戦闘マップの表示倍率」を新規追加（adr/README.md の一覧も更新）。ADR-0003 は Superseded にせず補足の位置づけ。既存 ADR との矛盾なし。
+- 変更は `src/game.js` のみ（SRPGScene）。`CAMERA_ZOOM = 0.8` を追加し、`setupCameras()` でメインカメラに zoom と setBounds を設定。UI 専用カメラ（zoom 1、全画面）を `cameras.add` で追加。
+- UI 分離: uiLayer / infoLayer / modalLayer の `cameraFilter` にメインカメラ ID を、マップ側レイヤー（map / highlight / danger / path / unit / effect / cursorBox）に UI カメラ ID を立てる。`camera.ignore(container)` は呼び出し時点の子にしかフラグを付けず、後から追加される子（行動メニュー等）が漏れるため、コンテナ自身に立てた。Phaser の入力判定は親コンテナの willRender を見るので、UI のクリックも従来どおり効く。
+- 補正した箇所: setCameraScroll（表示範囲＝画面÷zoom でクランプ）/ scrollToTile（同）/ ドラッグ（移動量÷zoom、閾値 8px は据え置き）/ WASD・矢印キー（速度÷zoom）/ 行動メニュー位置（(ワールド−左上)×zoom、タイルは TILE_SIZE×zoom）/ タイル判定（pointer.worldX → メインカメラの getWorldPoint）。
+- 注意点: Phaser の zoom はカメラ中心基準で、画面左上のワールド座標は scroll＋(画面−画面÷zoom)/2（zoom 0.8 で scroll−96）。setBounds のクランプも同じ基準なので、手動クランプも同じオフセット（viewOffset()）で揃えた。競合なし。pointer.worldX は最前面の UI カメラ基準になってしまうため使わない。
+- マップサイズ確認: 全章（1280×960 / 1408×1024 / 1536×1152）は表示範囲 960×720 より大きく、クランプは従来どおり機能する。
+- 検証: `npm run lint` エラーなし、`node --check src/*.js` 全て OK。ローカル HTTP サーバーで主要リソース 200。Playwright(Chromium headless)で第1章を実機確認: zoom 0.8・カメラ2台・表示範囲 960×720、マップ四隅でクランプ、ドラッグ（-100,-50 → +125,+62.5）、8px 未満はドラッグにならない、キー移動、ユニットのクリック選択、HUD ボタン（♪）のクリック、JS エラーなし。第2・3章と行動メニュー・戦闘予測の目視は未実施。
