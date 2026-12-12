@@ -4,7 +4,7 @@ Phaser 3 で作った、ブラウザで遊べるシミュレーションRPG（�
 
 ## ▶ 今すぐプレイ
 
-**https://mittya6.github.io/TACTICS_LEGION/**
+**https://tactics-legion.netlify.app/**
 
 インストール不要。PCブラウザでそのまま遊べます。
 
