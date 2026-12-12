@@ -2,48 +2,48 @@
   "spritesheets": {
     "unit_lord": {
       "path": "img/character/lord.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "unit_cavalier": {
       "path": "img/character/knight.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "unit_pegasus": {
       "path": "img/character/pegasus.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "unit_mage": {
       "path": "img/character/mage.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "enemy_axe": {
       "path": "img/character/enemy_axe.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "enemy_sword": {
       "path": "img/character/enemy_sword.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "enemy_archer": {
       "path": "img/character/enemy_archer.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "enemy_armor": {
       "path": "img/character/enemy_armor.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     },
     "enemy_boss": {
       "path": "img/character/enemy_boss.png",
-      "frameWidth": 32,
-      "frameHeight": 32
+      "frameWidth": 64,
+      "frameHeight": 64
     }
   },
   "units": [

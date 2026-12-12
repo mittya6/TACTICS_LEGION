@@ -1,0 +1,19 @@
+You are generating one game sprite source image. Work only on this task; do not edit any code, data, or other files.
+
+First, look at the reference character design sheet image at:
+/home/hatch/workspace/night-muse/2026-12-11-tactics-legion-story/spec/img/character/mercenary_1_sheet.png
+Match its hairstyle, hair color, face, outfit design and outfit colors as closely as possible in chibi form.
+
+Then use your image generation tool to generate exactly one image using the following image prompt, and save the generated image to exactly this path (overwrite if it exists):
+/home/hatch/workspace/night-muse/2026-12-11-tactics-legion-story/img/character/source/enemy_sword_turnaround.png
+
+--- IMAGE PROMPT START ---
+Generate exactly ONE wide landscape image: a character turnaround sheet for an SRPG map sprite.
+Composition (strict): the SAME single character shown exactly THREE times in one horizontal row, equally spaced, all the same height, feet aligned on the same baseline, full body from head to feet with nothing cropped. From left to right: (1) FRONT view facing the viewer, (2) BACK view seen from directly behind (back of the head and back of the outfit, absolutely no face visible), (3) SIDE view in strict profile facing RIGHT (nose pointing to the right edge of the image). The three figures must NOT touch or overlap each other; leave a VERY wide gap of plain background between them — each gap at least as wide as one figure — and keep weapons/books close to the body inside each figure's own space so the gaps stay completely clear. Make the three figures smaller within the frame to guarantee these wide empty magenta gaps.
+Style (strict, identical for all figures): cute chibi character, 2 to 2.5 heads tall, big head, short body, SRPG / tactical RPG map sprite. Clean cel shading, thick dark outlines, vivid flat solid colors, simple bold readable shapes, minimal detail. Neutral standing idle pose on foot (no horse, no mount).
+Background (strict): the ENTIRE background is one flat solid pure magenta color #FF00FF, edge to edge, no gradient, no vignette. No text, no letters, no labels, no border, no frame, no shadow, no ground, no floor line, no props, no scenery, no watermark, no extra characters, no duplicate limbs. Only the three figures on solid #FF00FF magenta.
+
+Character: a 28-year-old male imperial mercenary swordsman. Medium ash-brown hair tied back in a low ponytail, lean sharp face, stern expression. He wears a long dark red-brown imperial military coat with black trim and gold buttons, a large steel shoulder pauldron on one shoulder, black gloves, dark trousers, and brown lace-up boots. He holds a DRAWN, unsheathed iron longsword with a long straight grey blade in his hand in ALL THREE views, including the front view, with the blade held nearly VERTICAL, point straight down close beside his leg, never angled diagonally outward away from his body. There is NO scabbard and NO sheath anywhere in the image — do not draw a scabbard at his hip or back in any view; the only sword in each figure is the drawn blade in his hand. In the back view the drawn sword and his ponytail are still clearly visible. CRITICAL: in the right-facing SIDE view he must ALSO visibly hold the drawn sword in his near hand, blade vertical point-down in front of his leg — the side figure must not be empty-handed — and the steel shoulder pauldron must be visible on his near shoulder in the side view too.
+--- IMAGE PROMPT END ---
+
+After generating, verify the saved file exists at that exact path and report its file size and pixel dimensions. Do not create any other files.

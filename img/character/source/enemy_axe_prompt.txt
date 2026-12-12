@@ -1,0 +1,19 @@
+You are generating one game sprite source image. Work only on this task; do not edit any code, data, or other files.
+
+First, look at the reference character design sheet image at:
+/home/hatch/workspace/night-muse/2026-12-11-tactics-legion-story/spec/img/character/brigand_1_sheet.png
+Match its hairstyle, hair color, face, outfit design and outfit colors as closely as possible in chibi form.
+
+Then use your image generation tool to generate exactly one image using the following image prompt, and save the generated image to exactly this path (overwrite if it exists):
+/home/hatch/workspace/night-muse/2026-12-11-tactics-legion-story/img/character/source/enemy_axe_turnaround.png
+
+--- IMAGE PROMPT START ---
+Generate exactly ONE wide landscape image: a character turnaround sheet for an SRPG map sprite.
+Composition (strict): the SAME single character shown exactly THREE times in one horizontal row, equally spaced, all the same height, feet aligned on the same baseline, full body from head to feet with nothing cropped. From left to right: (1) FRONT view facing the viewer, (2) BACK view seen from directly behind (back of the head and back of the outfit, absolutely no face visible), (3) SIDE view in strict profile facing RIGHT (nose pointing to the right edge of the image). The three figures must NOT touch or overlap each other; leave a wide gap of plain background between them, and keep weapons/books inside each figure's own space so the gaps stay clear.
+Style (strict, identical for all figures): cute chibi character, 2 to 2.5 heads tall, big head, short body, SRPG / tactical RPG map sprite. Clean cel shading, thick dark outlines, vivid flat solid colors, simple bold readable shapes, minimal detail. Neutral standing idle pose on foot (no horse, no mount).
+Background (strict): the ENTIRE background is one flat solid pure magenta color #FF00FF, edge to edge, no gradient, no vignette. No text, no letters, no labels, no border, no frame, no shadow, no ground, no floor line, no props, no scenery, no watermark, no extra characters, no duplicate limbs. Only the three figures on solid #FF00FF magenta.
+
+Character: a 30-year-old male brigand axe fighter. Messy dark-brown hair, rough square face, stubble beard, narrow stern eyes, muscular build. He wears a torn beige short-sleeved shirt under a torn brown leather vest, a red sash tied around his waist with the ends hanging down, baggy dark grey-brown patched trousers, brown wrap boots, and brown wrist wraps. He holds a heavy iron axe with a wooden handle and a large grey steel blade, gripped in one hand and hanging down at his side in every view (in the back view the axe is still visible at his side).
+--- IMAGE PROMPT END ---
+
+After generating, verify the saved file exists at that exact path and report its file size and pixel dimensions. Do not create any other files.

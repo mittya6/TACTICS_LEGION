@@ -11,6 +11,9 @@ const HP_BAR_WIDTH = 46;        // ユニット上の HP バーの最大幅(px)
 const INFO_PORTRAIT_SIZE = 72;  // 情報ウィンドウの顔グラ表示サイズ(px)
 const INFO_COLUMN_X = 108;      // 情報ウィンドウ: 顔グラの右側に並べる文字の左端
 const INFO_HP_BAR_WIDTH = 154;
+// キャラスプライトの y オフセット（64px フレームの足元がリング・影の中心付近に来る位置）
+const SPRITE_OFFSET_Y = -11;
+
 // 地形タイル画像（img/terrain/<key>_<番号>.png）のバリエーション数。川は2フレームのアニメーション用
 const TERRAIN_VARIANTS = {
   tile_plains: 3, tile_forest: 3, tile_mountain: 2, tile_fort: 2, tile_water: 2, tile_wall: 2, tile_throne: 1
@@ -39,7 +42,7 @@ class SRPGScene extends Phaser.Scene {
     this.load.audio('battle', 'audio/battle.ogg');
     this.load.audio('victory', 'audio/victory.ogg');
 
-    // Load character spritesheets (32x32 per frame, 3 cols x 4 rows)
+    // Load character spritesheets (64x64 per frame, 3 cols x 4 rows)
     Object.entries(CHARACTER_SPRITESHEETS).forEach(([key, sheet]) => {
       this.load.spritesheet(key, sheet.path, {
         frameWidth: sheet.frameWidth,
@@ -292,6 +295,13 @@ class SRPGScene extends Phaser.Scene {
     return this.hasTerrainImage(name) ? name : key;
   }
 
+  /** キャラはセル塗りの絵なので、pixelArt:true のままの縮小（表示51px）でギザギザにならないよう LINEAR を当てる。冪等 */
+  applyCharacterFilters() {
+    Object.keys(CHARACTER_SPRITESHEETS).forEach(key => {
+      if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
+    });
+  }
+
   /** 読み込めたタイル画像に LINEAR フィルタを当てる（pixelArt:true のままだと縮小がギザギザになるため）。再起動で preload のロード対象が空でも効くよう buildMap から呼ぶ */
   applyTerrainFilters() {
     Object.entries(TERRAIN_VARIANTS).forEach(([key, count]) => {
@@ -377,6 +387,7 @@ class SRPGScene extends Phaser.Scene {
     this.tileSprites = [];
     this.waterSprites = [];
     this.applyTerrainFilters();
+    this.applyCharacterFilters();
     for (let y = 0; y < MAP_ROWS; y++) {
       const row = [];
       for (let x = 0; x < MAP_COLS; x++) {
@@ -452,8 +463,8 @@ class SRPGScene extends Phaser.Scene {
       // Ground shadow (container の子なので移動・カメラ追従にそのまま追随する)
       const shadow = this.add.ellipse(0, 17, 36, 10, 0x000000, 0.4);
 
-      // Animated Character Sprite from 32x32 spritesheet (scaled 2x to 64x64)
-      const sprite = this.add.sprite(0, -4, unit.spriteKey, 7).setScale(2);
+      // Animated Character Sprite from 64x64 spritesheet (等倍。足元はフレーム下端の約3px上)
+      const sprite = this.add.sprite(0, SPRITE_OFFSET_Y, unit.spriteKey, 7);
       sprite.play(`${unit.spriteKey}_idle`);
 
       // Boss / Lord badge
@@ -2047,7 +2058,7 @@ class SRPGScene extends Phaser.Scene {
     this.tweens.add({
       targets: sprite,
       x: Math.cos(angle) * push,
-      y: -4 + Math.sin(angle) * push,
+      y: SPRITE_OFFSET_Y + Math.sin(angle) * push,
       duration: 55,
       yoyo: true,
       repeat: 1,

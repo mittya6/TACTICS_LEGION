@@ -183,3 +183,28 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 生成方法: Antigravity（agy）で 1024×1024 の原画を7種生成（共通指定: 真上視点・絵画的・彩度を落としたオリーブ緑／暖灰色の石・ユニットが埋もれないよう一段暗く・枠/文字/人物なし）。山は1回目が「雪が谷に溜まった星形」で頂が読めなかったため再生成（中央の頂にだけ雪冠、尾根が放射）。原画は 512px JPEG に縮小して `img/terrain/source/` に保存。
 - 加工（`tools/make_terrain_tiles.py`、Pillow+numpy、再実行可能）: 平地/川/城壁はエッジブレンド（半分ずらした複製と余弦マスクで合成）でシームレス化。森/山/砦は縁を平地テクスチャへフェザーして隣接タイルとつなぐ。バリエーションは切り出し位置違い（平地3・城壁2）と反転（森3・山2・砦2）。川は第2章の縦流れに合わせて原画を90度回し、縦ずらしを第2フレームに。城壁は上部の狭間（縦列で縞になる）を避けて石積みを切り出し、通行不可が伝わるよう暗く落とした。全タイル共通で僅かに暗く・彩度を落とし、極薄いグリッド縁（128px中2px、10%暗）を付けた。
 - ブラウザ実機確認（Playwright headless Chromium、Phaser CDN と Google Fonts は検証用にルート差し替え、index.html 本体は無変更）: JS エラー 0 件、失敗レスポンス 0 件。ローカル HTTP で index/src/data/img（art・character・portrait・terrain15点・source7点）/audio の58ファイルすべて 200。川アニメーションはテクスチャキー遷移（tile_water_0 ⇄ tile_water_1、700ms）を確認。フォールバックは地形画像を404にした状態で手続き描画（tile_plains 等）になることを確認（JS エラーなし）。スクリーンショットは `verify-terrain/`（01 第1章 / 02 第2章・川 / 03 第3章・城門 / 04 移動範囲 / 05 フォールバック / preview-stage1〜3 全景 / tiles-contact）。目視で継ぎ目・繰り返しは目立たず、ユニットとハイライト（青/赤）の視認性も維持。
+
+## 追記（2026-12-12）: マップキャラクタースプライト差し替えの組み込み
+
+### 経緯（素材側・実施済み、本作業では変更していない）
+- `img/character/*.png` 9点（lord / knight / pegasus / mage / enemy_axe / enemy_sword / enemy_archer / enemy_armor / enemy_boss）は、設定画ベースで生成した新スプライトに差し替え済み。192×256、64×64 フレーム、3列×4行（Row0=UP / Row1=RIGHT / Row2=DOWN / Row3=LEFT、列は歩行3フレームのボブ）。ランス（knight）は馬騎乗、セリア（pegasus）はペガサス騎乗。原画・プロンプトは `img/character/source/`、加工は `tools/make_sprites.py`、一覧は `verify-sprites/contact-sheet.png`。
+
+### 実装
+- `data/characters.json`: spritesheets 全9件の frameWidth / frameHeight を 32 → 64。
+- `src/game.js`:
+  - スプライトを `setScale(2)` から等倍に変更（64px フレームがそのまま 1 タイル）。コメントも実態に合わせた。
+  - y オフセットを定数 `SPRITE_OFFSET_Y = -11` に切り出し（旧 -4）。絵の足元はフレーム下端の約3px上なので、足元が陣営リング（y=20）・影（y=17）の中心付近に来るようスクリーンショットで確認して決めた。被弾ノックバック tween（`playHitReaction`）も旧 `-4` 直書きだったので同じ定数に揃えた（直さないと被弾時にスプライトが 7px 下へ跳ねる）。
+  - `applyCharacterFilters` を追加し、`buildMap` 冒頭（`applyTerrainFilters` の隣）で毎回キャラのテクスチャへ LINEAR を設定。セル塗りの絵を pixelArt:true のまま 64→51px に縮小するとギザつくため。シーン再起動時は preload のロード対象が空で complete が発火しないので、地形と同じく buildMap から冪等に呼ぶ方式にした。
+  - 他に調べた箇所: 戦闘の突進・移動 tween は container を動かす（スプライト寸法に依存しない）、行動済みグレーは tint のみ、バッジ・HP バー・リング・影は container 相対で 64px 前提のまま。いずれも変更不要。
+- 変更していないもの: バランス数値、地形、UI、音楽、index.html、eslint.config.js、ADR。
+
+### ADR
+- 逸脱なし（ADR-0001 の 768×576・HUD・フローティング、ADR-0006 の zoom 0.8＋UI カメラは未変更）。新規 ADR は不要と判断し、ADR-0008 は作成していない。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disable なし、cognitive-complexity 15 のまま）。`node --check src/*.js` OK。
+- ローカル HTTP で index / src / data / img / audio の54ファイルすべて 200。
+- Playwright（headless Chromium。Phaser 3.80.1 は npm から取得してルート差し替え、Google Fonts は遮断、index.html 無変更）で JS エラー 0 件（遮断した Google Fonts の "Failed to load resource" のみ）。スクリーンショットは `verify-sprites/`: 01 第1章マップ / 02 騎乗の寄り（右向き）/ 03 ランスの4方向×3フレーム / 04 第3章ガルド。
+- 目視: 全ユニットがタイルに収まり、足元がリング・影に乗り、HP バー・HP 数字・バッジとの位置関係は崩れていない。方向アニメの切り替えを確認。ランスは馬、セリアはペガサスに見える。
+- 注意点: 正面（DOWN、待機フレーム7）・背面は馬／ペガサスの体が騎手に隠れ、ほぼ騎手のみに見える（絵の性質。横向きでは全身が見える）。HP バーは馬の脚先に少し掛かる。
+- 未確認: 実機プレイでの通し、攻撃演出中の見た目（突進 tween はコード確認のみ）。マップ上の縦横の黒い線は新スプライトと無関係に見えるが原因は未調査。

@@ -1,0 +1,13 @@
+Generate ONE image and save it exactly to: /home/hatch/workspace/night-muse/2026-12-11-tactics-legion-story/img/character/source/lord_turnaround.png
+
+First look at the reference character design sheet at spec/img/character/allen_sheet.png in the added project folder, and match this character's hairstyle, hair color, outfit and colors exactly.
+
+Image content: a character turnaround sheet for a strategy RPG map sprite. The SAME chibi character shown exactly THREE times in one horizontal row, evenly spaced, left to right in this order: (1) FRONT view facing the viewer, (2) BACK view seen from directly behind (no face visible), (3) RIGHT-FACING side profile view (character facing toward the right edge of the image). Full body in all three poses, standing upright on foot, neutral standing pose. The three poses must NOT overlap or touch each other; leave clear gaps of background between them.
+
+Character (Allen, 18-year-old young lord): deep teal-blue medium-length hair with a side part, green eyes. Navy-blue and white noble military uniform with gold trim and gold epaulettes, white double-breasted chest panel, a short white cape draped over one shoulder and across the back (clearly visible in the back view), dark trousers, brown knee boots, brown belt. Holding a slender rapier (thin fencing sword) in one hand, pointing down/diagonally, not covering the body.
+
+Style (must be identical across a set of three characters): super-deformed chibi proportions, about 2 to 2.5 heads tall, big head, cute SRPG (Fire Emblem-like) map sprite style. Clean cel shading, thick dark outlines, vivid flat colors, simple readable shapes, minimal detail. Anime style.
+
+Background: solid flat pure magenta #FF00FF filling the entire background edge to edge. Absolutely no text, no letters, no frame, no border, no shadow, no ground, no floor line, no props, no scenery, no gradient. Only the three character poses on flat magenta.
+
+Wide landscape composition. Do not add a fourth pose. Do not draw a design sheet or annotations.

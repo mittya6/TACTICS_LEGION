@@ -1,0 +1,15 @@
+Generate ONE image and save it exactly to: /home/hatch/workspace/night-muse/2026-12-11-tactics-legion-story/img/character/source/pegasus_turnaround.png
+
+First look at the reference character design sheet at spec/img/character/celia_sheet.png in the added project folder, and match this character's hairstyle, hair color, outfit and colors exactly.
+
+Image content: a character turnaround sheet for a strategy RPG map sprite. The SAME chibi pegasus knight shown exactly THREE times in one horizontal row, evenly spaced, left to right in this order: (1) FRONT view — the pegasus faces the viewer head-on with both large white feathered wings spread out to the sides, and the rider sits on top facing the viewer, (2) BACK view — seen from directly behind, the pegasus's rear, tail and spread white wings and the rider's back with her long ponytail (no faces visible), (3) RIGHT-FACING side profile view — the pegasus in full side profile facing toward the right edge of the image, one large white feathered wing clearly raised and visible, with the rider on its back. In ALL THREE poses the girl is MOUNTED on the pegasus and the large white feathered WINGS are clearly visible. The three poses must NOT overlap or touch each other; leave clear gaps of background between them.
+
+Character (Celia, 17-year-old pegasus knight): bright ash-teal (pale mint-teal) long hair in a high ponytail, a small white wing hair ornament, teal eyes. White and teal light rider outfit: white lightweight breastplate with teal and gold accents, short teal pleated rider skirt, dark leggings/tights, white knee riding boots with teal trim. Holding a slender spear/lance in one hand. Mount: a beautiful WHITE pegasus (white horse) with large white feathered wings, pale mane and tail, simple bridle and saddle.
+
+Style (must be identical across a set of three characters): super-deformed chibi proportions, about 2 to 2.5 heads tall for the rider, big head, cute SRPG (Fire Emblem-like) map sprite style; the pegasus is also cute and compact with a slightly large head. Clean cel shading, thick dark outlines, vivid flat colors, simple readable shapes, minimal detail. Anime style.
+
+Background: solid flat pure magenta #FF00FF filling the entire background edge to edge. Absolutely no text, no letters, no frame, no border, no shadow, no ground, no floor line, no props, no scenery, no gradient. Only the three mounted poses on flat magenta. Note: the pegasus is white, so keep thick dark outlines around the white body and wings so it stands out clearly against the magenta.
+
+Wide landscape composition. Do not add a fourth pose. Do not draw a design sheet or annotations. The girl must never be standing on foot beside the pegasus — she is always riding it.
+
+CRITICAL SPACING: Divide the canvas mentally into three equal vertical thirds. Each pose, including wings, spear, tail and ponytail, must fit entirely inside its own third and must NOT cross into a neighboring third. Between the thirds there must be wide completely-empty vertical columns of pure magenta from top to bottom of the image. Make each pose compact enough to leave those empty magenta columns.

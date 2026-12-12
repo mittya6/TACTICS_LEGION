@@ -1,0 +1,19 @@
+Generate ONE single image: a character turnaround sheet for a tactical RPG map sprite.
+
+CRITICAL COMPOSITION (must follow exactly):
+- Exactly THREE full-body poses of the SAME character in one horizontal row, evenly spaced, left to right in this order: (1) FRONT view facing the viewer, (2) BACK view facing away from the viewer (back of head/body visible, no face), (3) RIGHT SIDE profile view facing toward the right edge of the image.
+- The three poses must NOT overlap or touch each other; leave clear gaps of background between them.
+- All three poses the same height, feet on the same baseline, standing idle pose, full body visible head to feet.
+- Background: solid flat pure magenta #FF00FF filling the entire image edge to edge. Absolutely no text, no labels, no frame, no border, no shadow, no ground, no floor, no props, no extra characters, no watermark.
+- IMPORTANT: do not use magenta/pink/purple anywhere on the character, clothing or weapons.
+
+ART STYLE (identical across all characters in this set):
+- Chibi super-deformed proportions, 2 to 2.5 heads tall, big head, compact body.
+- Clean cel shading, thick dark outlines, vivid flat colors, crisp game sprite look like a Fire Emblem / SRPG map unit.
+- Simple readable shapes, minimal fine detail, no painterly texture, no realistic rendering.
+
+CHARACTER: Imperial Heavy Armor Knight (heavy infantry), 35-year-old man on foot.
+First look at the reference design sheet at spec/img/character/knight_1_sheet.png in this project and match his helmet, armor, shield, spear and colors.
+Appearance: dark steel full helmet with the visor RAISED so his stern face is visible in front and side views (back view shows the back of the helmet). Heavy gunmetal-gray plate armor with riveted edges, large pauldrons, dark navy cloth skirt/cape under the armor, brown leather belt. He holds a large tower shield with a gold cross emblem in one hand and a long iron spear held vertically in the other hand, spear taller than he is, held close to his body so neither weapon touches the neighboring pose. Bulky, sturdy build.
+
+OUTPUT: Save the generated image as img/character/source/enemy_armor_turnaround.png (relative to the project root, which is your working directory). Use your image generation tool to create it, then make sure the file exists at that exact path. When done, reply with only the saved file path and the image dimensions.
