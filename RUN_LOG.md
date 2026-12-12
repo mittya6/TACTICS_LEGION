@@ -160,3 +160,26 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - ローカル HTTP サーバーで index / src / data / img（art・character・portrait 10点）/ audio の39ファイルすべて 200。
 - Playwright（headless Chromium）で JS エラー 0 件・失敗レスポンス 0 件（Phaser CDN と Google Fonts は検証用にルート差し替え。index.html 本体は無変更）。スクリーンショットは `verify-design/` に保存（01 タイトル / 02 章扉 / 03 会話5種 / 04・07 戦闘マップ / 05 移動範囲(a,b=波) / 06 情報ウィンドウ9種 / 08 必殺カットイン / 09 ダメージ・MISS ポップ / 10 フォント失敗時）。目視で、情報ウィンドウの文字はみ出し（地形説明・台詞・三すくみ）と HP バーと傷薬行の重なりを見つけて修正済み。
 - 未確認: 実際の音との同期、実機プレイでの長時間の通し、ブラウザ違い（Safari 等）でのフォント表示。
+
+## 追記（2026-12-12）: マップ地形グラフィックのリッチ化
+
+### 素材
+- `img/terrain/` の 128×128 PNG 15点（plains×3 / forest×3 / mountain×2 / fort×2 / water×2（川アニメ用） / wall×2 / throne×1）。原画は `img/terrain/source/*.jpg`、`tools/make_terrain_tiles.py` で加工。ファイル名は `<地形キー>_<番号>.png`（地形キーは data/maps.json の terrain.key）。素材は本作業で変更していない。
+
+### 実装（`src/game.js` のみ。eslint.config.js・index.html・data/*.json は無変更）
+- **読み込み**: `preload` の `loadTerrainImages` で 15点を `load.image`。取得済み／失敗済みのキーは読まない（シーン再起動時の重複警告防止）。バリエーション数は `TERRAIN_VARIANTS`（素材の枚数であり、バランス数値ではないためコード定数にした）。
+- **LINEAR フィルタ**: `pixelArt: true` のままだと 128→64px（画面上 51px）の縮小がギザギザになるため、読めた画像に LINEAR を設定（`applyTerrainFilters`）。load の complete イベントは、再起動時にロード対象が空だと発火しないため、`buildMap` 冒頭で毎回（冪等に）当てる方式にした。
+- **割当**: `(x*7 + y*13) % バリエーション数` で決定的に決める。川はフレーム0で開始。`setDisplaySize(TILE_SIZE, TILE_SIZE)` で 64px 表示。
+- **フォールバック**: `loaderror` を `onTerrainLoadError` で捕捉し、失敗キーをモジュール変数 `failedTerrainImages` に記録（Phaser は失敗時も texture が存在する扱いになりうるため、`textures.exists` だけで判定しない）。失敗した画像のタイルは従来の手続き描画テクスチャ（`tile_plains` 等。`generateTerrainTextures` は削除せず温存）で描く。`generateTerrainTextures` は生成済みなら再実行しない。loaderror リスナーは off→on で二重登録を防止。
+- **川アニメーション**: 川タイルのスプライトを `this.waterSprites` に保持し、`this.time.addEvent`（loop、700ms）で `tile_water_0`/`tile_water_1` を交互に `setTexture`。両フレームが読めた時のみ動かす。`buildMap` ごとに配列を作り直し、タイマーは `shutdown` で `remove`、コールバックでも `spr.active` を確認するので、章遷移・リトライで二重登録や破棄済み参照は起きない。
+- **ハイライト**: 移動範囲（青）・攻撃範囲（赤）・危険範囲（紫）、カーソル、ユニットのコードは未変更。不透明度の調整はしていない（実機での見え方は依頼者確認待ち）。
+
+### ADR
+- 逸脱なし（ADR-0001 の 768×576・HUD・フローティング、ADR-0006 の zoom 0.8＋UI カメラは未変更。タイルは mapLayer 上のまま）。ADR-0008 は作成していない。data/maps.json の地形数値・効果、バランス数値は未変更。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disable なし、cognitive-complexity 15 のまま）。
+- `node --check src/*.js` 全て OK。
+- 生成方法: Antigravity（agy）で 1024×1024 の原画を7種生成（共通指定: 真上視点・絵画的・彩度を落としたオリーブ緑／暖灰色の石・ユニットが埋もれないよう一段暗く・枠/文字/人物なし）。山は1回目が「雪が谷に溜まった星形」で頂が読めなかったため再生成（中央の頂にだけ雪冠、尾根が放射）。原画は 512px JPEG に縮小して `img/terrain/source/` に保存。
+- 加工（`tools/make_terrain_tiles.py`、Pillow+numpy、再実行可能）: 平地/川/城壁はエッジブレンド（半分ずらした複製と余弦マスクで合成）でシームレス化。森/山/砦は縁を平地テクスチャへフェザーして隣接タイルとつなぐ。バリエーションは切り出し位置違い（平地3・城壁2）と反転（森3・山2・砦2）。川は第2章の縦流れに合わせて原画を90度回し、縦ずらしを第2フレームに。城壁は上部の狭間（縦列で縞になる）を避けて石積みを切り出し、通行不可が伝わるよう暗く落とした。全タイル共通で僅かに暗く・彩度を落とし、極薄いグリッド縁（128px中2px、10%暗）を付けた。
+- ブラウザ実機確認（Playwright headless Chromium、Phaser CDN と Google Fonts は検証用にルート差し替え、index.html 本体は無変更）: JS エラー 0 件、失敗レスポンス 0 件。ローカル HTTP で index/src/data/img（art・character・portrait・terrain15点・source7点）/audio の58ファイルすべて 200。川アニメーションはテクスチャキー遷移（tile_water_0 ⇄ tile_water_1、700ms）を確認。フォールバックは地形画像を404にした状態で手続き描画（tile_plains 等）になることを確認（JS エラーなし）。スクリーンショットは `verify-terrain/`（01 第1章 / 02 第2章・川 / 03 第3章・城門 / 04 移動範囲 / 05 フォールバック / preview-stage1〜3 全景 / tiles-contact）。目視で継ぎ目・繰り返しは目立たず、ユニットとハイライト（青/赤）の視認性も維持。

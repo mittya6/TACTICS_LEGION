@@ -11,6 +11,13 @@ const HP_BAR_WIDTH = 46;        // ユニット上の HP バーの最大幅(px)
 const INFO_PORTRAIT_SIZE = 72;  // 情報ウィンドウの顔グラ表示サイズ(px)
 const INFO_COLUMN_X = 108;      // 情報ウィンドウ: 顔グラの右側に並べる文字の左端
 const INFO_HP_BAR_WIDTH = 154;
+// 地形タイル画像（img/terrain/<key>_<番号>.png）のバリエーション数。川は2フレームのアニメーション用
+const TERRAIN_VARIANTS = {
+  tile_plains: 3, tile_forest: 3, tile_mountain: 2, tile_fort: 2, tile_water: 2, tile_wall: 2, tile_throne: 1
+};
+const WATER_FRAME_MS = 700;     // 川アニメーションのフレーム切り替え間隔
+// 読み込みに失敗したタイル画像のキー。テクスチャはゲーム全体で共有され、シーン再起動をまたぐのでモジュール変数で持つ
+const failedTerrainImages = new Set();
 
 class SRPGScene extends Phaser.Scene {
   constructor() {
@@ -25,6 +32,7 @@ class SRPGScene extends Phaser.Scene {
 
   preload() {
     this.generateTerrainTextures();
+    this.loadTerrainImages();
     loadPortraits(this);
 
     // 戦闘BGMと勝利ジングル（タイトル曲と同じ OGG。無くても cache.exists チェックで止まらない）
@@ -122,6 +130,8 @@ class SRPGScene extends Phaser.Scene {
   // 1. Terrain Texture Generation & Character Spritesheet Animations
   // ==========================================================================
   generateTerrainTextures() {
+    // 再起動時は生成済み（フォールバック用として残している手続き描画。画像が読めたタイルでは使われない）
+    if (this.textures.exists('tile_throne')) return;
     const g = this.make.graphics({ x: 0, y: 0, add: false });
 
     // --- 0: Plains ---
@@ -249,6 +259,65 @@ class SRPGScene extends Phaser.Scene {
     g.generateTexture('tile_throne', 64, 64);
   }
 
+  onTerrainLoadError(file) {
+    if (file.key.startsWith('tile_')) failedTerrainImages.add(file.key);
+  }
+
+  /** 地形タイル画像を読み込む。取得済み・失敗済みのキーは再度読まない（再起動時の重複警告防止） */
+  loadTerrainImages() {
+    // 再起動で同じ Loader に二重登録しないよう、毎回 off してから on する
+    this.load.off('loaderror', this.onTerrainLoadError, this);
+    this.load.on('loaderror', this.onTerrainLoadError, this);
+    Object.entries(TERRAIN_VARIANTS).forEach(([key, count]) => {
+      for (let i = 0; i < count; i++) {
+        const name = `${key}_${i}`;
+        if (!this.textures.exists(name) && !failedTerrainImages.has(name)) {
+          this.load.image(name, `img/terrain/${name}.png`);
+        }
+      }
+    });
+  }
+
+  /** タイル画像が使えるか（読み込めていて、失敗として記録されていない） */
+  hasTerrainImage(name) {
+    return this.textures.exists(name) && !failedTerrainImages.has(name);
+  }
+
+  /**
+   * タイルに使うテクスチャキーを返す。画像が読めていれば座標ハッシュで決めたバリエーション（川は0）、
+   * 読めていなければ手続き描画の従来キー（tile_plains 等）
+   */
+  terrainImageKey(key, x, y, isWater) {
+    const name = `${key}_${isWater ? 0 : (x * 7 + y * 13) % TERRAIN_VARIANTS[key]}`;
+    return this.hasTerrainImage(name) ? name : key;
+  }
+
+  /** 読み込めたタイル画像に LINEAR フィルタを当てる（pixelArt:true のままだと縮小がギザギザになるため）。再起動で preload のロード対象が空でも効くよう buildMap から呼ぶ */
+  applyTerrainFilters() {
+    Object.entries(TERRAIN_VARIANTS).forEach(([key, count]) => {
+      for (let i = 0; i < count; i++) {
+        const name = `${key}_${i}`;
+        if (this.hasTerrainImage(name)) this.textures.get(name).setFilter(Phaser.Textures.FilterMode.LINEAR);
+      }
+    });
+  }
+
+  /** 川タイルを WATER_FRAME_MS ごとに 2 フレームで切り替える。両フレームが読めた時のみ。タイマーはシーン終了で破棄する */
+  startWaterAnimation() {
+    const frames = ['tile_water_0', 'tile_water_1'];
+    if (!this.waterSprites.length || !frames.every(f => this.hasTerrainImage(f))) return;
+    let frame = 0;
+    const timer = this.time.addEvent({
+      delay: WATER_FRAME_MS,
+      loop: true,
+      callback: () => {
+        frame = 1 - frame;
+        this.waterSprites.forEach(spr => { if (spr.active) spr.setTexture(frames[frame]); });
+      }
+    });
+    this.events.once('shutdown', () => timer.remove(false));
+  }
+
   /**
    * Registers 4-directional walking and idle animations for each 3x4 character spritesheet.
    * Row 0 (0,1,2): UP, Row 1 (3,4,5): RIGHT, Row 2 (6,7,8): DOWN, Row 3 (9,10,11): LEFT
@@ -306,17 +375,24 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   buildMap() {
     this.tileSprites = [];
+    this.waterSprites = [];
+    this.applyTerrainFilters();
     for (let y = 0; y < MAP_ROWS; y++) {
       const row = [];
       for (let x = 0; x < MAP_COLS; x++) {
         const tid = STAGE_MAP[y][x];
         const tData = TERRAIN[tid];
-        const spr = this.add.image(x * TILE_SIZE, y * TILE_SIZE, tData.key).setOrigin(0, 0);
+        const isWater = tData.key === 'tile_water';
+        const texKey = this.terrainImageKey(tData.key, x, y, isWater);
+        const spr = this.add.image(x * TILE_SIZE, y * TILE_SIZE, texKey).setOrigin(0, 0);
+        spr.setDisplaySize(TILE_SIZE, TILE_SIZE); // 128px 画像を 64px に。手続き描画(64px)はそのまま
         this.mapLayer.add(spr);
         row.push(spr);
+        if (isWater && texKey !== tData.key) this.waterSprites.push(spr);
       }
       this.tileSprites.push(row);
     }
+    this.startWaterAnimation();
 
     // Add subtle label on Castle Gate (only stages that have one)
     if (!GATE_POS) return;
