@@ -1,0 +1,5 @@
+# TACTICS_LEGION — ビルド工程なしの静的サイト（ADR-0004 / ADR-0008）
+# このファイルがあると、Netlify のサイト追加時に
+# Build command / Publish directory の手入力が不要になる。
+[build]
+  publish = "."
