@@ -1,4 +1,12 @@
 {
+  "speakerPortraits": {
+    "アレン": "allen",
+    "ランス": "lance",
+    "セリア": "celia",
+    "リナ": "lina",
+    "山賊頭目": "brigand_2",
+    "ガルド将軍": "boss_guld"
+  },
   "chapters": [
     {
       "pre": [

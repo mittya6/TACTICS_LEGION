@@ -6,6 +6,7 @@
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
 // 敗北後のやり直しは常に章開始時点の状態から始まる
 const CAMPAIGN = { roster: {} };
+const DIALOGUE_PORTRAIT_SIZE = 150; // 会話ウィンドウの顔グラ表示サイズ(px)
 const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
 
 /** Adds a background image scaled to cover the screen. Returns false if the texture failed to load */
@@ -23,17 +24,18 @@ function loadOptionalImage(scene, key, path) {
 }
 
 function addTextButton(scene, y, label, onClick) {
-  const btn = scene.add.rectangle(SCREEN_WIDTH / 2, y, 240, 52, 0x2563eb, 1);
-  btn.setStrokeStyle(2, 0xfef08a);
+  const btn = scene.add.rectangle(SCREEN_WIDTH / 2, y, 240, 52, UI.leather, 0.95);
+  btn.setStrokeStyle(2, UI.gold);
   btn.setInteractive({ useHandCursor: true });
   btn.on('pointerdown', () => {
     window.sfx.select();
     onClick();
   });
   scene.add.text(SCREEN_WIDTH / 2, y, label, {
-    fontSize: '18px',
+    fontFamily: UI.serif,
+    fontSize: '20px',
     fontStyle: 'bold',
-    color: '#ffffff'
+    color: UI.gilt
   }).setOrigin(0.5);
 }
 
@@ -51,6 +53,7 @@ class TitleScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#0f172a');
     addCoverImage(this, 'title_keyvisual', 1);
     this.add.text(SCREEN_WIDTH / 2, 150, 'EMBLEM OF PHASER', {
+      fontFamily: UI.serif,
       fontSize: '48px',
       fontStyle: 'bold',
       color: '#ffd166',
@@ -58,7 +61,9 @@ class TitleScene extends Phaser.Scene {
       strokeThickness: 6
     }).setOrigin(0.5);
     this.add.text(SCREEN_WIDTH / 2, 210, '辺境の戦い', {
+      fontFamily: UI.serif,
       fontSize: '22px',
+      fontStyle: 'bold',
       color: '#f8fafc',
       stroke: '#000000',
       strokeThickness: 4
@@ -93,10 +98,11 @@ class TitleScene extends Phaser.Scene {
   /** 右上のコンフィグボタン。ConfigScene を重ねて開き、タイトルは pause する */
   addConfigButton() {
     this.add.text(SCREEN_WIDTH - 16, 16, '⚙ コンフィグ', {
+      fontFamily: UI.serif,
       fontSize: '16px',
       fontStyle: 'bold',
-      color: '#ffffff',
-      backgroundColor: '#2563eb',
+      color: UI.gilt,
+      backgroundColor: '#4a3018',
       padding: { x: 10, y: 6 }
     }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
       window.sfx.select();
@@ -137,6 +143,7 @@ class StoryScene extends Phaser.Scene {
 
   preload() {
     loadOptionalImage(this, `chapter${this.stageIndex + 1}`, `img/art/chapter${this.stageIndex + 1}.png`);
+    loadPortraits(this);
   }
 
   create() {
@@ -159,12 +166,15 @@ class StoryScene extends Phaser.Scene {
     this.cardObjects = [
       this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.55).setOrigin(0, 0),
       this.add.text(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 30, `第${this.stageIndex + 1}章`, {
+        fontFamily: UI.serif,
         fontSize: '32px',
-        color: '#fde047',
+        fontStyle: 'bold',
+        color: '#f0d58a',
         stroke: '#000000',
         strokeThickness: 5
       }).setOrigin(0.5),
       this.add.text(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 24, STAGES[this.stageIndex].name, {
+        fontFamily: UI.serif,
         fontSize: '48px',
         fontStyle: 'bold',
         color: '#ffffff',
@@ -172,8 +182,9 @@ class StoryScene extends Phaser.Scene {
         strokeThickness: 6
       }).setOrigin(0.5),
       this.add.text(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 50, 'クリック / Enter で進む', {
+        fontFamily: UI.serif,
         fontSize: '14px',
-        color: '#cbd5e1'
+        color: '#e8dcb8'
       }).setOrigin(0.5)
     ];
   }
@@ -181,24 +192,39 @@ class StoryScene extends Phaser.Scene {
   buildDialogueWindow() {
     const h = 190;
     const top = SCREEN_HEIGHT - h - 12;
-    this.add.rectangle(12, top, SCREEN_WIDTH - 24, h, 0x0f172a, 0.8).setOrigin(0, 0).setStrokeStyle(2, 0x93c5fd);
-    this.nameText = this.add.text(32, top + 14, '', {
+    createPanel(this, 12, top, SCREEN_WIDTH - 24, h, { alpha: 0.95 });
+    // 顔グラ枠（話者に設定画がなければ非表示にして、本文を左端から使う）
+    this.portraitSlot = createPortraitSlot(this, 34, top + 22, DIALOGUE_PORTRAIT_SIZE);
+    // 話者名のプレート（革地に金縁、枠の上端にまたがる）
+    this.namePlate = this.add.rectangle(36, top - 4, 0, 30, UI.leather, 1).setOrigin(0, 0.5);
+    this.namePlate.setStrokeStyle(2, UI.gold);
+    this.nameText = this.add.text(48, top - 4, '', {
+      fontFamily: UI.serif,
       fontSize: '20px',
       fontStyle: 'bold',
-      color: '#fde047'
-    });
-    this.bodyText = this.add.text(32, top + 52, '', {
+      color: UI.gilt
+    }).setOrigin(0, 0.5);
+    this.bodyText = this.add.text(32, top + 26, '', {
+      fontFamily: UI.serif,
       fontSize: '20px',
-      color: '#f8fafc',
-      lineSpacing: 8,
-      wordWrap: { width: SCREEN_WIDTH - 64 }
+      fontStyle: 'bold',
+      color: UI.ink,
+      lineSpacing: 10,
+      wordWrap: { width: SCREEN_WIDTH - 64, useAdvancedWrap: true } // 日本語は空白がないので文字単位で折り返す
     });
-    this.add.text(SCREEN_WIDTH - 36, SCREEN_HEIGHT - 28, '▼', { fontSize: '16px', color: '#93c5fd' }).setOrigin(1, 1);
+    this.add.text(SCREEN_WIDTH - 36, SCREEN_HEIGHT - 28, '▼', { fontSize: '16px', color: UI.crimson }).setOrigin(1, 1);
   }
 
   showLine() {
     const line = this.lines[this.lineIndex];
-    this.nameText.setText(line.speaker === 'ナレーション' ? '' : line.speaker);
+    const isNarration = line.speaker === 'ナレーション';
+    const hasPortrait = setPortraitSlot(this.portraitSlot, STORY.speakerPortraits[line.speaker]);
+    this.nameText.setText(isNarration ? '' : line.speaker);
+    this.namePlate.setSize(isNarration ? 0 : this.nameText.width + 24, 30).setVisible(!isNarration);
+    // 顔グラがあるときは本文を右へずらし、幅も詰める
+    const bodyX = hasPortrait ? 34 + DIALOGUE_PORTRAIT_SIZE + 24 : 32;
+    this.bodyText.setX(bodyX);
+    this.bodyText.setWordWrapWidth(SCREEN_WIDTH - bodyX - 32, true);
     this.bodyText.setText(line.text);
   }
 
@@ -230,12 +256,15 @@ class StoryScene extends Phaser.Scene {
     this.children.removeAll(true);
     this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x0f172a, 1).setOrigin(0, 0);
     this.add.text(SCREEN_WIDTH / 2, 200, 'GAME CLEAR', {
+      fontFamily: UI.serif,
       fontSize: '52px',
       fontStyle: 'bold',
       color: '#ffd166'
     }).setOrigin(0.5);
     this.add.text(SCREEN_WIDTH / 2, 280, 'プレイありがとうございました！\n辺境に平和が戻りました。', {
+      fontFamily: UI.serif,
       fontSize: '20px',
+      fontStyle: 'bold',
       color: '#f8fafc',
       align: 'center',
       lineSpacing: 8
@@ -267,11 +296,12 @@ class ConfigScene extends Phaser.Scene {
     const cy = SCREEN_HEIGHT / 2;
     // 全面オーバーレイ（下へのクリックを遮断）
     this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.6).setOrigin(0, 0).setInteractive();
-    this.add.rectangle(cx, cy, 460, 320, 0x0f172a, 0.98).setStrokeStyle(3, 0xffd166);
+    createPanel(this, cx - 230, cy - 160, 460, 320);
     this.add.text(cx, cy - 130, 'コンフィグ', {
+      fontFamily: UI.serif,
       fontSize: '26px',
       fontStyle: 'bold',
-      color: '#ffd166'
+      color: UI.crimson
     }).setOrigin(0.5);
 
     this.dragging = null;
@@ -285,12 +315,17 @@ class ConfigScene extends Phaser.Scene {
 
   buildSlider(def, y) {
     const trackX = SCREEN_WIDTH / 2 - 90; // トラック左端
-    this.add.text(SCREEN_WIDTH / 2 - 200, y, def.label, { fontSize: '18px', color: '#f8fafc' }).setOrigin(0, 0.5);
-    this.add.rectangle(trackX, y, SLIDER_TRACK_W, SLIDER_TRACK_H, 0x334155, 1)
-      .setOrigin(0, 0.5).setStrokeStyle(1, 0x94a3b8);
-    const fill = this.add.rectangle(trackX, y, 0, SLIDER_TRACK_H, 0x60a5fa, 1).setOrigin(0, 0.5);
-    const knob = this.add.circle(trackX, y, 10, 0xffffff, 1).setStrokeStyle(2, 0x2563eb);
-    const pct = this.add.text(SCREEN_WIDTH / 2 + 200, y, '', { fontSize: '18px', color: '#f8fafc' }).setOrigin(1, 0.5);
+    this.add.text(SCREEN_WIDTH / 2 - 200, y, def.label, {
+      fontFamily: UI.serif,
+      fontSize: '18px',
+      fontStyle: 'bold',
+      color: UI.ink
+    }).setOrigin(0, 0.5);
+    this.add.rectangle(trackX, y, SLIDER_TRACK_W, SLIDER_TRACK_H, 0xb8a37a, 1)
+      .setOrigin(0, 0.5).setStrokeStyle(1, UI.leather);
+    const fill = this.add.rectangle(trackX, y, 0, SLIDER_TRACK_H, UI.gold, 1).setOrigin(0, 0.5);
+    const knob = this.add.circle(trackX, y, 10, 0xf6ecd0, 1).setStrokeStyle(2, UI.leather);
+    const pct = this.add.text(SCREEN_WIDTH / 2 + 200, y, '', { fontSize: '18px', color: UI.ink }).setOrigin(1, 0.5);
     const slider = { key: def.key, trackX, fill, knob, pct };
     // 行全体（ラベル〜トラック周辺）を押下の判定範囲にする
     this.add.rectangle(trackX + SLIDER_TRACK_W / 2, y, SLIDER_TRACK_W + 30, 36, 0xffffff, 0.001)
@@ -325,10 +360,15 @@ class ConfigScene extends Phaser.Scene {
   }
 
   buildCloseButton(x, y) {
-    const btn = this.add.rectangle(x, y, 160, 40, 0x2563eb, 1).setStrokeStyle(2, 0xfef08a);
+    const btn = this.add.rectangle(x, y, 160, 40, UI.leather, 1).setStrokeStyle(2, UI.gold);
     btn.setInteractive({ useHandCursor: true });
     btn.on('pointerdown', () => this.close());
-    this.add.text(x, y, '閉じる', { fontSize: '18px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
+    this.add.text(x, y, '閉じる', {
+      fontFamily: UI.serif,
+      fontSize: '18px',
+      fontStyle: 'bold',
+      color: UI.gilt
+    }).setOrigin(0.5);
   }
 
   close() {

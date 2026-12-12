@@ -36,7 +36,26 @@ module.exports = [
       'no-unassigned-vars': 'off',
     },
   },
-  // story.js（data.js の後・game.js の前に読み込まれる）
+  // ui.js（data.js の後・story.js の前に読み込まれる）
+  {
+    files: ['src/ui.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      globals: {
+        ...globals.browser,
+        Phaser: 'readonly',
+        INITIAL_UNITS: 'readonly',
+      },
+    },
+    plugins: {
+      sonarjs,
+    },
+    rules: {
+      ...sharedRules,
+    },
+  },
+  // story.js（ui.js の後・game.js の前に読み込まれる）
   {
     files: ['src/story.js'],
     languageOptions: {
@@ -51,6 +70,11 @@ module.exports = [
         STAGES: 'readonly',
         STORY: 'readonly',
         AUDIO_SETTINGS: 'readonly',
+        UI: 'readonly',
+        createPanel: 'readonly',
+        createPortraitSlot: 'readonly',
+        setPortraitSlot: 'readonly',
+        loadPortraits: 'readonly',
       },
     },
     plugins: {
@@ -99,6 +123,13 @@ module.exports = [
         CARRY_STATS: 'readonly',
         ConfigScene: 'readonly',
         AUDIO_SETTINGS: 'readonly',
+        UI: 'readonly',
+        createPanel: 'readonly',
+        createPortraitSlot: 'readonly',
+        setPortraitSlot: 'readonly',
+        loadPortraits: 'readonly',
+        loadUiFonts: 'readonly',
+        installFontRefresh: 'readonly',
       },
     },
     plugins: {
