@@ -233,3 +233,23 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
   左上にフェイズ表示／☰ で開く／5項目表示／外側クリック・ESC・右クリックで閉じる（背後のユニットは選択されない）／勝利条件パネル（第3章「将軍ガルド」・城門・敗北条件）と「閉じる」／危険範囲 ON↔OFF（ラベル更新・メニュー維持）／キー操作説明パネル／Config が開き（戦闘 pause）ESC で戻る／メニューを閉じたあとユニット選択が機能／選択中にメニューを ESC で閉じても選択は維持／ターン終了で敵フェイズへ／敵フェイズ中はターン終了・危険範囲が無効／旧ボタンが HUD に無い／header-bar とキャンバスが重ならない（header 下端 38px < キャンバス上端 111px）。
 - スクリーンショット: `verify-ui-menu/` の 01-menu-closed / 02-menu-open / 03-victory-condition / 04-menu-danger-on / 05-key-help / 06-config / 07-enemy-phase-menu-disabled。
 - 未確認: 実ブラウザでの手動操作、タイトル→会話→戦闘を通した遷移（検証では SRPGScene を直接起動）、第1・2章の勝利条件パネルの見た目（文面は同じコード経路）。
+
+
+## 追記（2026-12-13）: 表示スケーリングでスクロールバーを出さない（ADR-0010）
+
+### 依頼
+- Chromebook でブラウザに縦スクロールバーが出た。ADR-0009 で header-bar（約 38px）を通常フローにし、その下に 768×576 固定キャンバスを置いたため、ビューポート高が足りないと溢れる。
+
+### 実装
+- **ADR**: `adr/0010-表示スケーリング.md` を追加、`adr/README.md` の一覧を更新。ADR-0001 の「768×576」は内部解像度であり表示ピクセルではない、と位置づけた補足。既存 ADR ファイルは変更していない。
+- `src/game.js`: Phaser config に `scale: { mode: FIT, autoCenter: CENTER_BOTH, width: 768, height: 576 }` を追加。内部解像度・ゲームロジックは不変。
+- `index.html`: `html`/`body` を `overflow: hidden`。`#game-container` は header-bar を引いた残り領域（flex:1、min-height:0、width:100%）にし、固定 `min-height: 576px` と中央寄せ flex を撤去（中央寄せは Phaser の autoCenter）。余白は `#2b2b2b` のまま。
+- 自前座標計算の確認: ドラッグ量（`pointer.x - downX`）、タイル判定（`cameras.main.getWorldPoint(pointer.x, pointer.y)`）、スライダー（`pointer.x`）はいずれも Scale Manager が変換済みの内部座標を使うため変更不要。検証でドラッグ量が画面スケール分だけ正しく追従することを確認。
+- 変更していないもの: バランス数値、ゲームロジック、音楽、data/*.json、既存 ADR、eslint.config.js。
+
+### 検証
+- `npm run lint` エラーなし。
+- `tools/verify-scale.js`（/tmp/uimenu-pw に playwright-core＋phaser@3.80.1 を用意、Phaser CDN 差し替え・Fonts 遮断、index.html は CDN のまま）。SRPGScene（第3章）直接起動で 1366×768 / 1280×720 / 1024×600 / 800×500 / 390×844 / 844×390 を検証、全 PASS・JS エラー 0:
+  タイトル・戦闘・操作後・リサイズ後の各時点で document/body の scrollHeight ≤ innerHeight かつ scrollWidth ≤ innerWidth（実測は全て等しい値）／キャンバスがビューポート内・4:3／header-bar が重ならない／クリックでユニット選択／ドラッグが期待量どおりスクロールし選択は発火しない／WASD／☰ メニュー開閉（ESC）。
+- スクリーンショット: `verify-scale/<幅>x<高さ>-battle.png` と `-menu.png`。
+- 未確認: タイトル→章カード→会話→戦闘の通常経路（直接起動で代替）、実機 Chromebook。

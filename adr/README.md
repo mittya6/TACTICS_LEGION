@@ -23,3 +23,4 @@
 | ADR-0007 | 音量コンフィグ画面 — ♪ トグル・効果音ボタンを廃止しスライダーに一本化（ADR-0005 のミュート仕様を置き換え） | Accepted |
 | ADR-0008 | 公開先を GitHub Pages から Netlify へ移行する | Accepted |
 | ADR-0009 | 戦闘 HUD の再配置 — フェイズ表示を左上へ、操作ボタンを ☰ メニューに集約（ADR-0001 の HUD 配置を置き換え） | Accepted |
+| ADR-0010 | 表示スケーリング — 内部解像度 768×576 は固定し、表示のみ Phaser FIT＋autoCenter で自動縮尺（ADR-0001 の補足） | Accepted |

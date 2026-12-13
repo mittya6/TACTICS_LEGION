@@ -2831,6 +2831,13 @@ const config = {
   width: SCREEN_WIDTH,
   height: SCREEN_HEIGHT,
   parent: 'game-container',
+  // 内部解像度は 768×576 固定のまま、表示サイズだけ親要素に合わせて縮尺する（ADR-0010）
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT
+  },
   backgroundColor: '#000000',
   pixelArt: true,
   scene: [TitleScene, StoryScene, SRPGScene, ConfigScene]
