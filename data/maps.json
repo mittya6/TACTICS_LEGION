@@ -1,4 +1,10 @@
 {
+  "moveTypeNames": {
+    "infantry": "歩兵",
+    "armor": "重装",
+    "cavalry": "騎馬",
+    "flier": "飛行"
+  },
   "terrain": {
     "0": {
       "id": 0,

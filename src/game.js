@@ -3,6 +3,8 @@
 // ============================================================================
 
 const INFO_WINDOW_WIDTH = 280;
+const INFO_PANEL_MARGIN = 8;    // 右上の常設情報パネルの画面端からの余白（ADR-0011）
+let MOVE_TYPE_NAMES = {};       // 移動タイプの表示名（data/maps.json の moveTypeNames）
 const HUD_BADGE_WIDTH = 250;    // 左上のフェイズバッジとメニューの幅（ADR-0009）
 const DRAG_THRESHOLD = 8;       // この距離(px)を超えたらドラッグ扱い
 const CAMERA_KEY_SPEED = 600;   // キーによるカメラスクロール速度(画面px/秒)
@@ -842,95 +844,101 @@ class SRPGScene extends Phaser.Scene {
     return { container, bg, label };
   }
 
-  /** 地形・ユニット情報の浮動ウィンドウ（マップ右側に重ねる。初期は非表示。羊皮紙＋金縁、左に顔グラ枠） */
+  /**
+   * 右上の常設情報パネル（ADR-0011）。内容は2モードで切り替わる:
+   *  - 'terrain': カーソル下のタイルの地形情報（キャラがいない／選択中でないとき）
+   *  - 'unit'   : キャラクター情報（カーソル下のキャラ、または選択中のキャラ）
+   * 'none' は戦闘予測の表示中だけ隠す（予測ウィンドウに両者の情報があるため）。いずれも羊皮紙＋金縁
+   */
   buildInfoWindow() {
-    const w = INFO_WINDOW_WIDTH;
-    const win = this.add.container(SCREEN_WIDTH - w - 8, 118);
-    this.infoWindow = win;
-    this.infoLayer.add(win);
+    const x = SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN;
+    this.terrainPanel = this.buildTerrainPanel(x, INFO_PANEL_MARGIN);
+    this.unitPanel = this.buildUnitPanel(x, INFO_PANEL_MARGIN);
+    this.infoLayer.add([this.terrainPanel, this.unitPanel]);
+    this.setInfoMode('terrain');
+  }
 
-    const [bg, frame] = createPanel(this, 0, 0, w, 456, { alpha: 0.96 });
-    bg.setInteractive(); // ウィンドウ下のマップへクリックを通さない
+  /** パネル1枚分の土台を作る。地の矩形は interactive にして、パネル下のマップへクリックを通さない */
+  createInfoPanelBase(x, y, h) {
+    const container = this.add.container(x, y);
+    const [bg, frame] = createPanel(this, 0, 0, INFO_WINDOW_WIDTH, h, { alpha: 0.96 });
+    bg.setInteractive();
     bg.setScrollFactor(0);
-    const title = this.add.text(18, 12, '情報', {
+    container.add([bg, frame]);
+    container.hitBg = bg;
+    return container;
+  }
+
+  setInfoMode(mode) {
+    this.infoMode = mode;
+    [[this.terrainPanel, 'terrain'], [this.unitPanel, 'unit']].forEach(([panel, name]) => {
+      const on = mode === name;
+      panel.setVisible(on);
+      panel.hitBg.input.enabled = on; // 非表示パネルがクリックを吸わないようにする
+    });
+  }
+
+  /** 地形パネル。表示項目はすべて data/maps.json の terrain（name / def / avo / heal / cost / desc）由来 */
+  buildTerrainPanel(x, y) {
+    const w = INFO_WINDOW_WIDTH;
+    const panel = this.createInfoPanelBase(x, y, 214);
+    const head = this.add.text(18, 12, '地形', {
       fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.crimson
     });
-    const closeBg = this.add.rectangle(w - 38, 12, 24, 20, UI.leather, 1).setOrigin(0, 0);
-    closeBg.setStrokeStyle(1, UI.gold);
-    closeBg.setInteractive({ useHandCursor: true });
-    closeBg.setScrollFactor(0);
-    closeBg.on('pointerdown', pointer => {
-      if (pointer.leftButtonDown()) this.hideInfoWindow();
+    const box = this.add.rectangle(14, 36, w - 28, 164, 0xd6c28f, 0.55).setOrigin(0, 0);
+    box.setStrokeStyle(1, 0x8a6a30);
+    this.terrainTitle = this.add.text(22, 42, '', {
+      fontFamily: UI.serif, fontSize: '17px', fontStyle: 'bold', color: UI.ink
     });
-    const closeLbl = this.add.text(w - 26, 22, '×', {
-      fontSize: '16px', fontStyle: 'bold', color: UI.gilt
-    }).setOrigin(0.5);
+    this.terrainStats = this.add.text(22, 68, '', { fontSize: '13px', color: UI.teal });
+    const costHead = this.add.text(22, 92, '移動コスト', { fontSize: '11px', color: UI.inkSoft });
+    this.terrainCost = this.add.text(22, 108, '', { fontSize: '13px', color: UI.ink, lineSpacing: 4 });
+    this.terrainDesc = this.add.text(22, 152, '', {
+      fontSize: '11px', color: UI.inkSoft, wordWrap: { width: w - 44, useAdvancedWrap: true }
+    });
+    panel.add([head, box, this.terrainTitle, this.terrainStats, costHead, this.terrainCost, this.terrainDesc]);
+    return panel;
+  }
 
+  /** キャラクターパネル。従来のユニット情報ウィンドウの項目（顔グラ・名前・クラス・Lv・HP・能力値・武器・台詞・3すくみ）を維持 */
+  buildUnitPanel(x, y) {
+    const w = INFO_WINDOW_WIDTH;
+    const panel = this.createInfoPanelBase(x, y, 406);
     const boxW = w - 28;
-    const terrainBox = this.add.rectangle(14, 36, boxW, 70, 0xd6c28f, 0.55).setOrigin(0, 0);
-    terrainBox.setStrokeStyle(1, 0x8a6a30);
-    this.terrainTitle = this.add.text(22, 40, '地形: 平地', {
-      fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.ink
-    });
-    this.terrainStats = this.add.text(22, 58, '守備 +0  /  回避 +0%', { fontSize: '13px', color: UI.teal });
-    this.terrainDesc = this.add.text(22, 77, '', {
-      fontSize: '11px', color: UI.inkSoft, wordWrap: { width: boxW - 16, useAdvancedWrap: true }
-    });
-
-    const unitBox = this.add.rectangle(14, 112, boxW, 282, 0xd6c28f, 0.55).setOrigin(0, 0);
+    const unitBox = this.add.rectangle(14, 14, boxW, 282, 0xd6c28f, 0.55).setOrigin(0, 0);
     unitBox.setStrokeStyle(1, 0x8a6a30);
-    this.portraitSlot = createPortraitSlot(this, 25, 123, INFO_PORTRAIT_SIZE);
-    this.unitHeader = this.add.text(INFO_COLUMN_X, 117, 'ユニット情報', {
+    this.portraitSlot = createPortraitSlot(this, 25, 25, INFO_PORTRAIT_SIZE);
+    this.unitHeader = this.add.text(INFO_COLUMN_X, 19, '', {
       fontFamily: UI.serif, fontSize: '16px', fontStyle: 'bold', color: UI.crimson
     });
-    this.unitSubHeader = this.add.text(INFO_COLUMN_X, 139, '', {
+    this.unitSubHeader = this.add.text(INFO_COLUMN_X, 41, '', {
       fontSize: '12px', color: UI.ink, lineSpacing: 2, wordWrap: { width: INFO_HP_BAR_WIDTH, useAdvancedWrap: true }
     });
-    this.infoHpBg = this.add.rectangle(INFO_COLUMN_X, 191, INFO_HP_BAR_WIDTH, 10, UI.leatherDark, 1).setOrigin(0, 0);
+    this.infoHpBg = this.add.rectangle(INFO_COLUMN_X, 93, INFO_HP_BAR_WIDTH, 10, UI.leatherDark, 1).setOrigin(0, 0);
     this.infoHpBg.setStrokeStyle(1, UI.gold);
-    this.infoHpFill = this.add.rectangle(INFO_COLUMN_X + 1, 192, 0, 8, 0x22c55e, 1).setOrigin(0, 0);
-    this.unitStatsText = this.add.text(22, 207, '', { fontSize: '13px', color: UI.ink, lineSpacing: 5 });
-    this.unitWeaponBox = this.add.text(22, 273, '', {
-      fontSize: '12px',
-      color: '#7a4b00',
-      lineSpacing: 2,
+    this.infoHpFill = this.add.rectangle(INFO_COLUMN_X + 1, 94, 0, 8, 0x22c55e, 1).setOrigin(0, 0);
+    this.unitStatsText = this.add.text(22, 109, '', { fontSize: '13px', color: UI.ink, lineSpacing: 5 });
+    this.unitWeaponBox = this.add.text(22, 175, '', {
+      fontSize: '12px', color: '#7a4b00', lineSpacing: 2, wordWrap: { width: w - 44, useAdvancedWrap: true }
+    });
+    this.unitQuoteText = this.add.text(22, 255, '', {
+      fontFamily: UI.serif, fontSize: '12px', fontStyle: 'bold', color: UI.inkSoft,
       wordWrap: { width: w - 44, useAdvancedWrap: true }
     });
-    this.unitQuoteText = this.add.text(22, 353, '', {
-      fontFamily: UI.serif,
-      fontSize: '12px',
-      fontStyle: 'bold',
-      color: UI.inkSoft,
-      wordWrap: { width: w - 44, useAdvancedWrap: true }
-    });
-
+    // 足元の地形（1行）。キャラ表示中も地形効果が分かるように
+    const footBox = this.add.rectangle(14, 302, boxW, 26, 0xd6c28f, 0.55).setOrigin(0, 0);
+    footBox.setStrokeStyle(1, 0x8a6a30);
+    this.unitTerrainText = this.add.text(22, 308, '', { fontSize: '12px', color: UI.teal });
     const triGuide = this.add.text(
-      w / 2,
-      399,
+      w / 2, 336,
       '【3すくみ】 ⚔️剣 ＞ 🪓斧 ＞ 🔱槍 ＞ ⚔️剣\n（有利: 威力+2・命中+15% ／ 🏹弓は天馬に特效）',
-      {
-        fontSize: '11px',
-        color: UI.inkSoft,
-        align: 'center',
-        lineSpacing: 3,
-        wordWrap: { width: w - 28, useAdvancedWrap: true }
-      }
+      { fontSize: '11px', color: UI.inkSoft, align: 'center', lineSpacing: 3, wordWrap: { width: w - 28, useAdvancedWrap: true } }
     ).setOrigin(0.5, 0);
-
-    win.add([
-      bg, frame, title, closeBg, closeLbl, terrainBox, this.terrainTitle, this.terrainStats, this.terrainDesc,
+    panel.add([
       unitBox, this.portraitSlot, this.unitHeader, this.unitSubHeader, this.infoHpBg, this.infoHpFill,
-      this.unitStatsText, this.unitWeaponBox, this.unitQuoteText, triGuide
+      this.unitStatsText, this.unitWeaponBox, this.unitQuoteText, footBox, this.unitTerrainText, triGuide
     ]);
-    win.setVisible(false);
-  }
-
-  showInfoWindow() {
-    this.infoWindow.setVisible(true);
-  }
-
-  hideInfoWindow() {
-    this.infoWindow.setVisible(false);
+    return panel;
   }
 
   /** 情報ウィンドウのステータス欄。HP は表示中の値（unit.shownHp）を使う */
@@ -941,42 +949,42 @@ class SRPGScene extends Phaser.Scene {
       `速さ: ${u.spd.toString().padEnd(4, ' ')}    守備: ${u.def}    魔防: ${u.res}`;
   }
 
-  /** HP アニメーション中に、情報ウィンドウの HP バーと HP の数字だけを更新する */
+  /** HP アニメーション中に、情報パネルの HP バーと HP の数字だけを更新する */
   refreshInfoHp(u) {
     this.infoHpFill.width = Math.max(0, Math.round((INFO_HP_BAR_WIDTH - 2) * Math.max(0, u.shownHp / u.maxHp)));
     this.unitStatsText.setText(this.formatInfoStats(u));
   }
 
-  updateInfoPanel(tx, ty) {
-    if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return;
+  /** 地形の効果行（守備・回避・回復）。データにある値だけを並べる */
+  formatTerrainEffects(t) {
+    const parts = [`守備 +${t.def}`, `回避 +${t.avo}%`];
+    if (t.heal > 0) parts.push(`回復 +${Math.round(t.heal * 100)}%`);
+    return parts.join('  /  ');
+  }
 
-    const tid = STAGE_MAP[ty][tx];
-    const t = TERRAIN[tid];
-    this.terrainTitle.setText(`地形: ${t.name} (${tx}, ${ty})`);
-    const healInfo = t.heal > 0 ? `  /  回復 +${Math.round(t.heal * 100)}%` : '';
-    this.terrainStats.setText(`守備 +${t.def}  /  回避 +${t.avo}%${healInfo}`);
+  /** 移動コストの表示（2×2）。99 以上は侵入不可として × */
+  formatTerrainCost(t) {
+    const cells = Object.entries(MOVE_TYPE_NAMES).map(([type, label]) => {
+      const cost = t.cost[type] ?? 99;
+      return `${label} ${cost >= 99 ? '×' : cost}`.padEnd(7, '　');
+    });
+    return [cells.slice(0, 2).join(''), cells.slice(2).join('')].join('\n');
+  }
+
+  renderTerrainPanel(tx, ty) {
+    const t = TERRAIN[STAGE_MAP[ty][tx]];
+    this.terrainTitle.setText(`${t.name} (${tx}, ${ty})`);
+    this.terrainStats.setText(this.formatTerrainEffects(t));
+    this.terrainCost.setText(this.formatTerrainCost(t));
     this.terrainDesc.setText(t.desc);
+  }
 
-    const u = this.getUnitAt(tx, ty) || this.selectedUnit;
-    this.infoUnit = u;
-    setPortraitSlot(this.portraitSlot, u ? u.portrait : null);
-    this.infoHpBg.setVisible(!!u);
-    this.infoHpFill.setVisible(!!u);
-    if (!u) {
-      this.unitHeader.setText('ユニット未選択');
-      this.unitHeader.setColor(UI.ink);
-      this.unitSubHeader.setText('ユニットにカーソルを合わせると詳細を表示');
-      this.unitStatsText.setText('');
-      this.unitWeaponBox.setText('');
-      this.unitQuoteText.setText('');
-      return;
-    }
-
+  renderUnitPanel(u) {
     const w = WEAPONS[u.weapon];
     const factionLabel = u.faction === 'player' ? '【自軍】' : '【敵軍】';
+    setPortraitSlot(this.portraitSlot, u.portrait);
     this.unitHeader.setText(`${factionLabel}${u.name}`);
     this.unitHeader.setColor(u.faction === 'player' ? UI.navy : UI.crimson);
-
     this.unitSubHeader.setText(
       `${u.className}   ${u.acted ? '[行動済]' : ''}\nLv.${u.lv}   EXP ${u.exp}/100\n🧪傷薬 ×${u.potions}`
     );
@@ -990,6 +998,25 @@ class SRPGScene extends Phaser.Scene {
     // 武器欄の行数に応じて、台詞をその直下に置く（重ならないように）
     this.unitQuoteText.setY(this.unitWeaponBox.y + this.unitWeaponBox.height + 6);
     this.unitQuoteText.setText(u.quote || '');
+    const t = TERRAIN[STAGE_MAP[u.y][u.x]];
+    this.unitTerrainText.setText(`足元: ${t.name}  ${this.formatTerrainEffects(t).replace(/ {2}\/ {2}/g, ' ')}`);
+  }
+
+  /**
+   * 右上パネルの内容を更新する。(tx, ty) のキャラがいればキャラ情報、いなければ地形情報。
+   * preferSelected（マウスホバー時）は選択中キャラを最優先する。マップ外の座標は無視して直前の表示を保つ
+   */
+  updateInfoPanel(tx, ty, preferSelected = false) {
+    if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return;
+    const here = this.getUnitAt(tx, ty);
+    const u = preferSelected ? (this.selectedUnit || here) : (here || this.selectedUnit);
+    this.infoUnit = u || null;
+    if (u) {
+      this.renderUnitPanel(u);
+    } else {
+      this.renderTerrainPanel(tx, ty);
+    }
+    this.setInfoMode(u ? 'unit' : 'terrain');
   }
 
   // ==========================================================================
@@ -1302,7 +1329,7 @@ class SRPGScene extends Phaser.Scene {
       if (this.cursorX !== tx || this.cursorY !== ty) {
         this.updateCursor(tx, ty);
         if (this.state === 'IDLE' || this.state === 'UNIT_SELECTED' || this.state === 'SELECT_TARGET') {
-          this.updateInfoPanel(tx, ty);
+          this.updateInfoPanel(tx, ty, true);
         }
         if (this.state === 'UNIT_SELECTED') {
           this.drawPathPreview(tx, ty);
@@ -1397,7 +1424,6 @@ class SRPGScene extends Phaser.Scene {
       this.selectedUnit = null;
       this.clearHighlights();
       this.state = 'IDLE';
-      this.hideInfoWindow();
       this.updateInfoPanel(this.cursorX, this.cursorY);
     } else if (this.state === 'SELECT_TARGET' || this.state === 'BATTLE_FORECAST') {
       // spec §4: 対象選択・戦闘予測 → 右クリック/ESC で行動メニューへ戻る
@@ -1407,8 +1433,6 @@ class SRPGScene extends Phaser.Scene {
       window.sfx.cancel();
       this.modalLayer.removeAll(true);
       this.revertUnitMove();
-    } else if (this.state === 'IDLE') {
-      this.hideInfoWindow();
     }
   }
 
@@ -1432,7 +1456,6 @@ class SRPGScene extends Phaser.Scene {
       this.state = 'UNIT_SELECTED';
       this.scrollToTile(clickedUnit.x, clickedUnit.y);
       this.showUnitRanges(clickedUnit);
-      this.showInfoWindow();
       this.updateInfoPanel(tx, ty);
       return;
     }
@@ -1445,7 +1468,6 @@ class SRPGScene extends Phaser.Scene {
       this.inspectedEnemy = null;
     }
     this.refreshDangerZone();
-    if (clickedUnit) this.showInfoWindow();
     this.updateInfoPanel(tx, ty);
   }
 
@@ -1474,7 +1496,6 @@ class SRPGScene extends Phaser.Scene {
       this.originalPos = { x: clickedUnit.x, y: clickedUnit.y };
       this.scrollToTile(clickedUnit.x, clickedUnit.y);
       this.showUnitRanges(clickedUnit);
-      this.showInfoWindow();
       this.updateInfoPanel(tx, ty);
       return;
     }
@@ -1599,6 +1620,7 @@ class SRPGScene extends Phaser.Scene {
     this.state = 'ACTION_MENU';
     this.modalLayer.removeAll(true);
     this.clearHighlights();
+    this.updateInfoPanel(unit.x, unit.y); // 戦闘予測から戻ったとき、隠していた右上パネルを再表示する
 
     const targets = this.getTargetsInRangeFromPos(unit, unit.x, unit.y);
     this.validTargets = targets;
@@ -1831,6 +1853,7 @@ class SRPGScene extends Phaser.Scene {
   openBattleForecast(attacker, defender) {
     this.state = 'BATTLE_FORECAST';
     this.modalLayer.removeAll(true);
+    this.setInfoMode('none'); // 予測ウィンドウに両者の情報があるので右上パネルは隠す
 
     const forecast = calculateCombatForecast(attacker, defender);
     const attW = WEAPONS[attacker.weapon];
@@ -2857,6 +2880,7 @@ async function loadGameData() {
     fetchJson('data/story.json')
   ]);
   TERRAIN = maps.terrain;
+  MOVE_TYPE_NAMES = maps.moveTypeNames;
   STAGES = maps.stages;
   WEAPONS = weapons;
   CHARACTER_SPRITESHEETS = characters.spritesheets;

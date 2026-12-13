@@ -24,3 +24,4 @@
 | ADR-0008 | 公開先を GitHub Pages から Netlify へ移行する | Accepted |
 | ADR-0009 | 戦闘 HUD の再配置 — フェイズ表示を左上へ、操作ボタンを ☰ メニューに集約（ADR-0001 の HUD 配置を置き換え） | Accepted |
 | ADR-0010 | 表示スケーリング — 内部解像度 768×576 は固定し、表示のみ Phaser FIT＋autoCenter で自動縮尺（ADR-0001 の補足） | Accepted |
+| ADR-0011 | 右上の常設情報パネル — 地形情報とキャラクター情報を1枚で切り替える（ADR-0001 の情報ウィンドウ、ADR-0009 の右上の空きを具体化） | Accepted |
