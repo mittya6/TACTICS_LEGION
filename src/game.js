@@ -3,6 +3,7 @@
 // ============================================================================
 
 const INFO_WINDOW_WIDTH = 280;
+const HUD_BADGE_WIDTH = 250;    // 左上のフェイズバッジとメニューの幅（ADR-0009）
 const DRAG_THRESHOLD = 8;       // この距離(px)を超えたらドラッグ扱い
 const CAMERA_KEY_SPEED = 600;   // キーによるカメラスクロール速度(画面px/秒)
 const CAMERA_ZOOM = 0.8;        // 戦闘シーンのカメラ倍率（ADR-0006）。UI は専用カメラで等倍
@@ -80,9 +81,11 @@ class SRPGScene extends Phaser.Scene {
     this.uiLayer = this.add.container(0, 0);
     this.infoLayer = this.add.container(0, 0);
     this.modalLayer = this.add.container(0, 0);
+    this.menuLayer = this.add.container(0, 0); // ☰ メニュー・説明パネル（最前面。開いている間は全画面ブロッカーでマップ操作を遮断）
+    this.menuMode = null; // null | 'menu' | 'panel'
 
     // HUD・情報ウィンドウ・モーダルは画面固定。マップ全体をカメラでスクロールする
-    [this.uiLayer, this.infoLayer, this.modalLayer].forEach(layer => layer.setScrollFactor(0));
+    [this.uiLayer, this.infoLayer, this.modalLayer, this.menuLayer].forEach(layer => layer.setScrollFactor(0));
     // Build Map
     this.buildMap();
 
@@ -563,10 +566,10 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   // 3. HUD (turn/phase badge & buttons) and floating info window
   // ==========================================================================
-  /** 画面右上のターン/フェイズバッジとボタン群（マップに重ねて常時表示） */
+  /** 画面左上のターン/フェイズバッジとメニューボタン（マップに重ねて常時表示。ADR-0009） */
   buildHud() {
-    const w = INFO_WINDOW_WIDTH;
-    const x = SCREEN_WIDTH - w - 8;
+    const w = HUD_BADGE_WIDTH;
+    const x = 8;
 
     const headerBox = this.add.rectangle(x, 6, w, 44, UI.leatherDark, 0.9).setOrigin(0, 0);
     headerBox.setStrokeStyle(2, UI.gold);
@@ -589,41 +592,180 @@ class SRPGScene extends Phaser.Scene {
     });
     this.uiLayer.add([headerBox, this.turnText, this.phaseText, cameraHelp]);
 
-    // コンフィグボタン（ConfigScene を開く。呼び出し元の戦闘は pause される）
-    const configBtn = this.add.text(8, 6, '⚙ コンフィグ', {
-      fontFamily: UI.serif,
-      fontSize: '16px',
-      fontStyle: 'bold',
-      color: UI.gilt,
-      backgroundColor: '#4a3018',
-      padding: { x: 10, y: 6 }
-    }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
-    configBtn.setScrollFactor(0); // コンテナ内の入力判定は自身の scrollFactor を見る
-    configBtn.on('pointerdown', pointer => {
-      // 左ボタンのみ発火（createHudButton と同じガード）
+    // メニューボタン（フェイズバッジの下）。ターン終了・危険範囲・Config などはここに集約する
+    this.menuBtn = this.createHudButton(x, 54, 92, 30, '☰ メニュー', 0x4a3018, () => {
+      if (this.menuMode) this.closeMenu();
+      else this.openMenu();
+    });
+  }
+
+  // ==========================================================================
+  // 3b. メニュー（開閉式。勝利条件・ターン終了・危険範囲・Config・キー操作説明。ADR-0009）
+  // ==========================================================================
+  isMenuOpen() {
+    return this.menuMode !== null;
+  }
+
+  /** メニュー／パネルを閉じる。menuLayer を空にするので全画面ブロッカーも一緒に消える */
+  closeMenu() {
+    this.menuLayer.removeAll(true);
+    this.menuMode = null;
+  }
+
+  /** 背後のマップ操作を遮断する全画面ブロッカー。左クリックで閉じる（右クリックはグローバル側が閉じる） */
+  addMenuBlocker() {
+    const blocker = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, this.menuMode === 'panel' ? 0.45 : 0.001);
+    blocker.setOrigin(0, 0).setScrollFactor(0).setInteractive();
+    blocker.on('pointerdown', pointer => {
       if (!pointer.leftButtonDown()) return;
-      window.sfx.select();
-      this.scene.pause();
-      this.scene.launch('ConfigScene', { caller: 'SRPGScene' });
-      this.scene.bringToTop('ConfigScene');
+      window.sfx.cancel();
+      this.closeMenu();
     });
-    this.uiLayer.add(configBtn);
+    this.menuLayer.add(blocker);
+  }
 
-    this.dangerBtn = this.createHudButton(x, 54, w, 26, '⚠️ 危険範囲: OFF', 0x4a3018, () => {
-      if (this.state === 'ANIMATING' || this.state === 'ENEMY_PHASE') return;
-      window.sfx.select();
-      this.showDangerZone = !this.showDangerZone;
-      this.dangerBtn.label.setText(this.showDangerZone ? '⚠️ 危険範囲: ON' : '⚠️ 危険範囲: OFF');
-      this.dangerBtn.bg.setFillStyle(this.showDangerZone ? 0x6b2f8a : 0x4a3018);
-      this.refreshDangerZone();
-    });
+  /** メニュー項目の定義。enabled は従来ボタンと同じ条件（危険範囲: 演出中・敵フェイズ不可 / ターン終了: IDLE・選択中のみ） */
+  menuItems() {
+    return [
+      { label: '📜 勝利条件', enabled: () => true, run: () => this.openVictoryPanel() },
+      { label: '⏭️ ターン終了', enabled: () => this.canEndTurn(), run: () => this.endTurnFromMenu() },
+      {
+        label: () => `⚠️ 危険範囲: ${this.showDangerZone ? 'ON' : 'OFF'}`,
+        enabled: () => this.canToggleDanger(),
+        run: () => this.toggleDangerZone()
+      },
+      { label: '⚙ Config', enabled: () => true, run: () => this.openConfigScene() },
+      { label: '🎮 キー操作説明', enabled: () => true, run: () => this.openKeyHelpPanel() }
+    ];
+  }
 
-    this.endTurnBtn = this.createHudButton(x, 84, w, 28, '⏭️ ターン終了 (END TURN)', 0x2f4a73, () => {
-      if (this.state !== 'IDLE' && this.state !== 'UNIT_SELECTED') return;
-      window.sfx.select();
-      this.clearHighlights();
-      this.startEnemyPhase();
+  canEndTurn() {
+    return this.state === 'IDLE' || this.state === 'UNIT_SELECTED';
+  }
+
+  canToggleDanger() {
+    return this.state !== 'ANIMATING' && this.state !== 'ENEMY_PHASE';
+  }
+
+  openMenu() {
+    this.menuLayer.removeAll(true);
+    this.menuMode = 'menu';
+    this.addMenuBlocker();
+    window.sfx.select();
+
+    const items = this.menuItems();
+    const w = HUD_BADGE_WIDTH;
+    const rowH = 38;
+    const h = 24 + items.length * rowH;
+    const x = 8;
+    const y = 88;
+    const [bg, frame] = createPanel(this, x, y, w, h, { alpha: 0.97 });
+    bg.setInteractive().setScrollFactor(0); // パネル内クリックでブロッカーが閉じないよう受け止める
+    this.menuLayer.add([bg, frame]);
+    items.forEach((item, i) => this.addMenuRow(item, x + 14, y + 12 + i * rowH, w - 28, rowH - 6));
+  }
+
+  /** メニュー1行。無効時は灰色にしてクリックしても何も起きない（メニューも閉じない） */
+  addMenuRow(item, x, y, w, h) {
+    const enabled = item.enabled();
+    const label = typeof item.label === 'function' ? item.label() : item.label;
+    const isDangerOn = typeof item.label === 'function' && this.showDangerZone;
+    const fill = enabled ? (isDangerOn ? 0x6b2f8a : UI.leather) : 0x7a7466;
+    const row = this.add.rectangle(x, y, w, h, fill, 1).setOrigin(0, 0).setScrollFactor(0);
+    row.setStrokeStyle(2, UI.gold, enabled ? 1 : 0.4);
+    const txt = this.add.text(x + w / 2, y + h / 2, label, {
+      fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: enabled ? UI.cream : '#c9c2ae'
+    }).setOrigin(0.5);
+    this.menuLayer.add([row, txt]);
+    row.setInteractive({ useHandCursor: enabled });
+    row.on('pointerover', () => { if (enabled) row.setAlpha(0.85); });
+    row.on('pointerout', () => row.setAlpha(1));
+    row.on('pointerdown', pointer => {
+      if (!pointer.leftButtonDown() || !item.enabled()) return;
+      item.run();
     });
+  }
+
+  /** 危険範囲トグル（従来の右上ボタンと同じ処理。メニューは開いたまま、表示を更新する） */
+  toggleDangerZone() {
+    window.sfx.select();
+    this.showDangerZone = !this.showDangerZone;
+    this.refreshDangerZone();
+    this.openMenu();
+  }
+
+  endTurnFromMenu() {
+    this.closeMenu();
+    window.sfx.select();
+    this.clearHighlights();
+    this.startEnemyPhase();
+  }
+
+  openConfigScene() {
+    this.closeMenu();
+    window.sfx.select();
+    this.scene.pause();
+    this.scene.launch('ConfigScene', { caller: 'SRPGScene' });
+    this.scene.bringToTop('ConfigScene');
+  }
+
+  /** 勝利条件の文面。章名・目標文は data/maps.json、城門制圧は gatePos の有無、ボス名は characters.json から取る */
+  victoryLines() {
+    const obj = CURRENT_STAGE.objective;
+    const lines = [`■ ${obj.text}`, ''];
+    if (obj.type === 'boss') {
+      const boss = INITIAL_UNITS.find(u => u.id === obj.bossId);
+      lines.push(`・敵将「${boss ? boss.name : obj.bossId}」を撃破する`);
+    }
+    if (GATE_POS) lines.push('・アレンが城門（王城の門）に到達して制圧する');
+    lines.push('・敵軍をすべて撃破する');
+    lines.push('', '【敗北条件】', '・主人公アレンが倒れる', '・味方部隊が全滅する');
+    return lines;
+  }
+
+  openVictoryPanel() {
+    this.openTextPanel(`第${CURRENT_STAGE.id}章「${CURRENT_STAGE.name}」 — 勝利条件`, this.victoryLines(), 480, 370);
+  }
+
+  openKeyHelpPanel() {
+    const lines = [
+      '左クリック: 選択・移動・決定',
+      '右クリック / ESC: キャンセル（メニューも閉じる）',
+      'ドラッグ: カメラ移動（地図を掴んで引く）',
+      'WASD / 矢印キー: カメラ移動（押している間）',
+      '',
+      '☰ メニュー: 勝利条件・ターン終了・危険範囲・Config'
+    ];
+    this.openTextPanel('キー操作説明', lines, 500, 300);
+  }
+
+  /** 画面中央の羊皮紙パネルに見出しと本文を出す。閉じるボタン・外側クリック・ESC・右クリックで閉じる */
+  openTextPanel(title, lines, w, h) {
+    this.menuLayer.removeAll(true);
+    this.menuMode = 'panel';
+    this.addMenuBlocker();
+    window.sfx.select();
+    const x = (SCREEN_WIDTH - w) / 2;
+    const y = (SCREEN_HEIGHT - h) / 2;
+    const [bg, frame] = createPanel(this, x, y, w, h, { alpha: 0.98 });
+    bg.setInteractive().setScrollFactor(0);
+    const head = this.add.text(x + w / 2, y + 28, title, {
+      fontFamily: UI.serif, fontSize: '20px', fontStyle: 'bold', color: UI.crimson
+    }).setOrigin(0.5);
+    const body = this.add.text(x + 28, y + 62, lines.join('\n'), {
+      fontFamily: UI.serif, fontSize: '15px', color: UI.ink, lineSpacing: 7, wordWrap: { width: w - 56 }
+    });
+    const closeBg = this.add.rectangle(x + w / 2, y + h - 34, 120, 32, UI.leather, 1).setScrollFactor(0);
+    closeBg.setStrokeStyle(2, UI.gold).setInteractive({ useHandCursor: true });
+    closeBg.on('pointerdown', pointer => {
+      if (!pointer.leftButtonDown()) return;
+      window.sfx.cancel();
+      this.closeMenu();
+    });
+    const closeTxt = this.add.text(x + w / 2, y + h - 34, '閉じる', {
+      fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.cream
+    }).setOrigin(0.5);
+    this.menuLayer.add([bg, frame, head, body, closeBg, closeTxt]);
   }
 
   // ==========================================================================
@@ -1108,7 +1250,7 @@ class SRPGScene extends Phaser.Scene {
     main.setZoom(CAMERA_ZOOM);
     main.setBounds(0, 0, MAP_WIDTH, MAP_HEIGHT);
     this.uiCamera = this.cameras.add(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    const uiLayers = [this.uiLayer, this.infoLayer, this.modalLayer];
+    const uiLayers = [this.uiLayer, this.infoLayer, this.modalLayer, this.menuLayer];
     const worldLayers = [
       this.mapLayer, this.highlightLayer, this.dangerLayer, this.pathLayer,
       this.unitLayer, this.effectLayer, this.cursorBox
@@ -1244,6 +1386,12 @@ class SRPGScene extends Phaser.Scene {
   }
 
   handleCancel() {
+    // メニュー・説明パネルが開いている間は、閉じるだけで背後の選択状態には触れない
+    if (this.isMenuOpen()) {
+      window.sfx.cancel();
+      this.closeMenu();
+      return;
+    }
     if (this.state === 'UNIT_SELECTED') {
       window.sfx.cancel();
       this.selectedUnit = null;
