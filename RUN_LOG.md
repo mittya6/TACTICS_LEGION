@@ -309,3 +309,25 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 各サイズでスクロールバーなし（リサイズ後も）、header-bar と非重複、クリック選択・ドラッグ・WASD・☰ メニュー開閉（ESC）OK。
 - スクリーンショット: `verify-scale-cap/`（1920x1080-battle.png、1024x600-battle.png ほか各サイズの battle / menu）。
 - 未確認: 実ブラウザでの手動確認、devicePixelRatio ≠ 1 の環境。
+
+## 追記（2026-12-13）: 戦闘BGMを中世風R&B「疾風の平原」に変更（ADR-0013）
+
+### 依頼
+- 安田が中世風R&B戦場テーマ候補5曲を試聴し、「戦闘のBGMは、01 疾風の平原に変更して」と決定。
+
+### 実装
+- **ADR**: `adr/0013-戦闘BGMを中世風RnB疾風の平原に変更.md` を追加し、`adr/README.md` の一覧に1行追加。ADR-0005 の戦闘曲（Dマイナー/136BPM/約43秒）の部分を置き換える。既存ADRファイル（ADR-0005含む）はステータス行も含め変更していない（ADR-0007/0009/0011/0012と同じ運用）。
+- `audio/battle.ogg`: 「疾風の平原」（Dドリアン/144BPM/24小節）に差し替え。MIDI（`01-wind-plain.mid`）を FluidSynth + FluidR3_GM でレンダリング（44.33秒、残響テール込み）→ ffmpeg で 24小節ちょうど 40.0 秒に切り、40.0秒以降の残響テール（約0.5秒で減衰）を冒頭に重ねるラップアラウンド処理でシームレスループ化 → +10dB 調整 → libvorbis -q:a 5。結果: 40.000秒、816,505 bytes、mean −21.2dB / max −6.7dB（旧戦闘曲 mean −22.0dB、勝利ジングル mean −20.4dB とバランス）。旧曲の「無音検出で切り詰め＋末尾0.4秒フェードアウト」より拍の頭で途切れない。
+- `audio/battle.mid`: 採用曲のMIDIに差し替え（12,908 bytes）。
+- `music-candidates/medieval-rnb-battle-2026-12-13/`: 戦場テーマ候補5曲（MIDI・試聴MP3・`generate_medieval_rnb_battle.py`・README）を保存。READMEに採用結果（01採用、他4曲は未採用候補）を追記。
+- コード変更なし（ファイル名・キー `battle`・`loop: true`・AUDIO_SETTINGS登録は従来通り）。タイトル曲・勝利ジングル・SE・バランス・ロジックは無変更。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disableなし）。`node --check src/*.js` 全て構文エラーなし。
+- ffprobe: `audio/battle.ogg` は Vorbis / 44100Hz / ステレオ / 40.000秒。
+- `tools/verify-battle-bgm.js` を新規追加（/tmp/uimenu-pw の playwright-core + phaser@3.80.1、Phaser CDN差し替え＋Fonts遮断、SRPGScene第3章直接起動）: PASS 10 / FAIL 0、JSエラー0。
+  - battle.ogg / opening.ogg / victory.ogg すべて200。デコード後の長さ40.0秒。
+  - battleMusic が存在し loop=true で再生中、AUDIO_SETTINGS に登録済み。
+  - BGM音量を0.3に下げると再生中の曲の volume に即時反映、1に戻すと復帰（⚙コンフィグの音量設定が従来通り効く）。
+  - ☰メニュー→「⚙ Config」で ConfigScene が開き戦闘が pause、ESCで閉じて resume。
+- 未確認: 実ブラウザでの手動試聴（ループのつながりの耳確認）、タイトル→会話→戦闘の通し経路での曲切り替え（コード経路は従来と同じ）。
