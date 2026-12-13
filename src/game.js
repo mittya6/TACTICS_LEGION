@@ -2854,10 +2854,12 @@ const config = {
   width: SCREEN_WIDTH,
   height: SCREEN_HEIGHT,
   parent: 'game-container',
-  // 内部解像度は 768×576 固定のまま、表示サイズだけ親要素に合わせて縮尺する（ADR-0010）
+  // 内部解像度は 768×576 固定のまま、表示サイズだけ親要素に合わせて縮小する（ADR-0010）。
+  // 拡大は等倍（768×576）まで。大きい画面は余白（#2b2b2b）にする（ADR-0012）
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
+    max: { width: SCREEN_WIDTH, height: SCREEN_HEIGHT },
     width: SCREEN_WIDTH,
     height: SCREEN_HEIGHT
   },

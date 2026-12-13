@@ -283,3 +283,29 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
   途中で見つけた不具合: 戦闘予測から戻ったときにパネルが選択キャラでなく直前の表示に戻る → `openActionMenu` で選択ユニットを描き直す形に修正。3すくみ注記が下枠に被っていたのでパネル高を 384→406 に修正。
 - スクリーンショット: `verify-info-panel/` の 01-terrain（森）/ 01b-terrain-fort（砦）/ 02-ally-hover / 03-enemy-hover / 04-selected / 05-menu-open / 06-forecast / 07-action-menu。
 - 未確認: 実ブラウザでの手動操作、第1・2章での見た目（同じコード経路）、敵フェイズ中の表示の目視（コード経路は従来と同じ `updateInfoPanel(enemy.x, enemy.y)`）、戦闘アニメ中の HP バー更新の目視。
+
+
+## 追記（2026-12-13）: 表示拡大の上限を等倍に（ADR-0012）
+
+### 依頼
+- 安田の指摘: 大きな画面だと FIT で 768×576 より拡大され、補間で荒くぼやける。決定:「拡大は等倍までで止めて余白でいい」
+
+### 実装
+- **ADR**: `adr/0012-表示拡大の上限.md` を追加し、`adr/README.md` の一覧に1行追加。ADR-0010 の「拡大もする」を置き換える。既存 ADR ファイル（ADR-0010 含む）はステータス行も含め変更していない（ADR-0009/0011 と同じ運用。ADR-0010 を Superseded にするかは指示待ち）。捨てた案: ピクセルアート設定でくっきり拡大（文字にドット感）、内部解像度を上げる（大工事）。
+- `src/game.js`: `scale.max = { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }` を追加し、コメントを ADR-0012 に合わせて更新。
+- `index.html`: body の overflow コメントに「拡大は等倍まで（ADR-0012）」を追記（CSS 自体は変更なし）。
+- **判断**: `scale.max` だけで足りた（CSS や追加コードは不要）。大きいビューポートでは等倍で中央、余白は `#game-container` の `#2b2b2b` のまま。バランス・ロジック・音楽・data/*.json は無変更。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disable なし）。
+- `tools/verify-scale-cap.js`（verify-scale.js ベース。/tmp/uimenu-pw、Phaser CDN 差し替え＋Fonts 遮断、SRPGScene 第3章直接起動）: PASS 105 / FAIL 0、JS エラー 0。
+- キャンバス表示サイズ実測（ヘッダ帯 38px、390×844 のみ 64px）:
+  - 1920×1080: 768.0×576.0（拡大なし・中央）
+  - 1366×768: 768.0×576.0（拡大なし・中央）
+  - 1024×600: 749.3×562.0（縮小）
+  - 800×500: 616.0×462.0（縮小）
+  - 390×844: 390.0×292.5（縮小）
+  - 844×390: 469.3×352.0（縮小）
+- 各サイズでスクロールバーなし（リサイズ後も）、header-bar と非重複、クリック選択・ドラッグ・WASD・☰ メニュー開閉（ESC）OK。
+- スクリーンショット: `verify-scale-cap/`（1920x1080-battle.png、1024x600-battle.png ほか各サイズの battle / menu）。
+- 未確認: 実ブラウザでの手動確認、devicePixelRatio ≠ 1 の環境。

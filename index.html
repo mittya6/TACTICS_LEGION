@@ -23,7 +23,7 @@
       height: 100dvh;
       display: flex;
       flex-direction: column;
-      overflow: hidden; /* スクロールバーは出さない。キャンバスは Phaser の FIT で縮める（ADR-0010） */
+      overflow: hidden; /* スクロールバーは出さない。キャンバスは Phaser の FIT で縮める。拡大は等倍まで（ADR-0010、ADR-0012） */
     }
     /* ゲーム画面と重ならないよう、タイトル帯は通常フローで画面上部に置き、キャンバスはその下の残り領域に収める（ADR-0009、ADR-0010） */
     #header-bar {
