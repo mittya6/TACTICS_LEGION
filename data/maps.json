@@ -116,6 +116,7 @@
     {
       "id": 1,
       "name": "辺境の村",
+      "bgm": "battle",
       "cols": 20,
       "rows": 15,
       "stageMap": [
@@ -153,6 +154,7 @@
     {
       "id": 2,
       "name": "帝国の影",
+      "bgm": "battle2",
       "cols": 22,
       "rows": 16,
       "stageMap": [
@@ -192,6 +194,7 @@
     {
       "id": 3,
       "name": "将軍ガルド",
+      "bgm": "battle3",
       "cols": 24,
       "rows": 18,
       "stageMap": [

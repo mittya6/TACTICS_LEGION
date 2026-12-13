@@ -144,6 +144,8 @@ class StoryScene extends Phaser.Scene {
   preload() {
     loadOptionalImage(this, `chapter${this.stageIndex + 1}`, `img/art/chapter${this.stageIndex + 1}.png`);
     loadPortraits(this);
+    // 会話BGM「月夜の会話」（ADR-0014。無くても cache.exists チェックで止まらない）
+    this.load.audio('dialogue', 'audio/dialogue.ogg');
   }
 
   create() {
@@ -159,6 +161,34 @@ class StoryScene extends Phaser.Scene {
     } else {
       this.buildDialogueWindow();
       this.showLine();
+    }
+    this.setupMusic();
+  }
+
+  /** 会話BGMの準備。章カード・会話・クリア画面を通してループ再生し、シーンを離れたら停止して破棄する */
+  setupMusic() {
+    this.music = this.cache.audio.exists('dialogue') ? this.sound.add('dialogue', { loop: true }) : null;
+    if (this.music) AUDIO_SETTINGS.registerBgm(this.music);
+    this.input.once('pointerdown', () => this.syncMusic());
+    this.input.keyboard.once('keydown', () => this.syncMusic());
+    this.events.once('shutdown', () => {
+      this.sound.off('unlocked', this.syncMusic, this);
+      if (this.music) {
+        AUDIO_SETTINGS.unregisterBgm(this.music);
+        this.music.destroy();
+      }
+      this.music = null;
+    });
+    this.syncMusic();
+  }
+
+  /** 会話BGMを再生する（音量は AUDIO_SETTINGS 側）。ロック中は Phaser のアンロック完了を待つ */
+  syncMusic() {
+    if (!this.music) return;
+    if (this.sound.locked) {
+      this.sound.once('unlocked', this.syncMusic, this);
+    } else if (!this.music.isPlaying) {
+      this.music.play();
     }
   }
 

@@ -331,3 +331,28 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
   - BGM音量を0.3に下げると再生中の曲の volume に即時反映、1に戻すと復帰（⚙コンフィグの音量設定が従来通り効く）。
   - ☰メニュー→「⚙ Config」で ConfigScene が開き戦闘が pause、ESCで閉じて resume。
 - 未確認: 実ブラウザでの手動試聴（ループのつながりの耳確認）、タイトル→会話→戦闘の通し経路での曲切り替え（コード経路は従来と同じ）。
+
+## 追記（2026-12-13）: 章別戦闘曲＋会話BGMを導入（ADR-0014）
+
+### 依頼
+- 安田が「章ごとの戦闘曲＋会話BGM、全部組み込んで」と決定。第2章「帝国の影」戦闘=「鉄の行進」、第3章「将軍ガルド」戦闘=「将軍の影」、章前後の会話シーン=「月夜の会話」。第1章戦闘「疾風の平原」（ADR-0013）・タイトル曲・勝利ジングルは変更なし。
+
+### 実装
+- **ADR**: `adr/0014-章別戦闘曲と会話BGM.md` を追加し、`adr/README.md` の一覧に1行追加。ADR-0005 の「戦闘曲は第1〜3章共通」の部分と会話シーン無音を置き換える。既存ADRファイル（ADR-0005/0013含む）はステータス行も含め変更していない（従来の運用通り）。
+- `audio/battle2.ogg`（鉄の行進、Cマイナー/112BPM/24小節/51.43秒、896,917 bytes、mean −21.0dB / max −6.8dB）、`audio/battle3.ogg`（将軍の影、Eフリジアン寄り/132BPM/24小節/43.64秒、904,504 bytes、mean −21.0dB / max −5.2dB）、`audio/dialogue.ogg`（月夜の会話、Aドリアン/68BPM/16小節/56.47秒、1,243,436 bytes、mean −21.0dB / max −7.3dB）を新規追加。採用MIDIも `audio/battle2.mid` / `audio/battle3.mid` / `audio/dialogue.mid` として併置（候補フォルダの原本とmd5一致を確認）。
+- レンダリングは ADR-0013 と同じ流儀: FluidSynth 2.3.4 + FluidR3_GM → 小節ちょうどで切り残響テールを冒頭に重ねるラップアラウンド → 音量調整（battle2/battle3 +9.4dB、dialogue +14.9dB。既存戦闘曲 mean −21.2dB に合わせた）→ ffmpeg libvorbis -q:a 5、44100Hzステレオ。なお実行環境に FluidSynth が無く（VM再起動後のパッケージ復旧がミラー不調で停滞）、Ubuntu noble の .deb（fluidsynth / libfluidsynth3 / fluid-soundfont-gm ほか依存2件）を直接取得して /tmp に展開し、LD_LIBRARY_PATH 経由で実行した。音源・バージョンは通常インストールと同一。
+- 章→戦闘曲の対応は `data/maps.json` の各ステージに `bgm` フィールド（"battle" / "battle2" / "battle3"）を追加して持たせた（データはJSON規約 ADR-0004。コード内対応表は不採用、理由はADR-0014）。`src/game.js` は preload で battle2/battle3 も読み込み、`setupBattleMusic` が `CURRENT_STAGE.bgm`（無ければ 'battle'）のキーを再生する。
+- `src/story.js` の StoryScene に会話BGMを追加: preload で `audio/dialogue.ogg`（キー `dialogue`）を読み込み、章カード・会話・クリア画面を通して loop 再生、shutdown で停止・破棄（TitleScene / SRPGScene の流儀）。戦闘開始・タイトル遷移で適切に切り替わり、章をまたぐ会話では冒頭から再生し直す。全曲 AUDIO_SETTINGS 登録済みで ⚙ コンフィグの音量が即時反映される。再生開始は従来通りアンロック待ち（ユーザー操作後）。
+- `music-candidates/` の README 2件の採用状況を更新（戦場編: 01・02・03採用、04・05未採用。中世風R&B: 03「月夜の会話」採用）。
+- バランス数値・ゲームロジック・タイトル曲・勝利ジングル・SEは無変更。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disableなし）。`node --check src/game.js src/story.js` 構文OK。`data/maps.json` JSON妥当性OK。
+- ffprobe: battle2.ogg 51.428571秒 / battle3.ogg 43.636372秒 / dialogue.ogg 56.470590秒（いずれも Vorbis / 44100Hz / ステレオ）。volumedetect で3曲とも mean −21.0dB。
+- `tools/verify-chapter-bgm.js` を新規追加（/tmp/uimenu-pw の playwright-core + phaser@3.80.1、Phaser CDN差し替え＋Fonts遮断）: **PASS 25 / FAIL 0、JSエラー0**。
+  - 全6曲（opening / battle / battle2 / battle3 / dialogue / victory）が200応答でデコード可能、長さも期待通り。
+  - SRPGScene を第1〜3章で直接起動し、それぞれ battle / battle2 / battle3 が loop=true で再生中、AUDIO_SETTINGS 登録済み。
+  - StoryScene（pre / post）で dialogue が loop=true で再生中、登録済み。
+  - BGM音量を0.3に下げると再生中の battle3 / dialogue の volume に即時反映、1に戻すと復帰。
+  - 遷移確認: 会話→戦闘（第2章）で会話BGMが停止・登録解除され battle2 が再生。戦闘→後会話で戦闘曲が停止・登録解除され dialogue が再生。
+- 未確認: 実ブラウザでの手動試聴（ループのつながりの耳確認、会話BGMの音量感）。タイトル→会話→戦闘の通し経路はシーン遷移の組み合わせで代替確認済み。

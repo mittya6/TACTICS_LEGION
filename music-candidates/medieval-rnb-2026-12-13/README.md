@@ -25,3 +25,9 @@ ffmpeg -i out.wav -af loudnorm=I=-16:TP=-1.5:LRA=11 -codec:a libmp3lame -q:a 3 0
 ```
 
 気に入った曲があれば番号指定でOGG化してゲームへ組み込む。
+
+## 採用結果（2026-12-13）
+
+**03「月夜の会話」を章前後の会話シーンBGMに採用**した。
+`audio/dialogue.ogg` / `audio/dialogue.mid` として組み込み済み
+（決定の記録は ADR-0014）。他の4曲は未採用の候補としてここに残す。

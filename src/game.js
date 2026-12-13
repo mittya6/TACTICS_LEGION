@@ -41,8 +41,11 @@ class SRPGScene extends Phaser.Scene {
     this.loadTerrainImages();
     loadPortraits(this);
 
-    // 戦闘BGMと勝利ジングル（タイトル曲と同じ OGG。無くても cache.exists チェックで止まらない）
+    // 戦闘BGM（章ごとに data/maps.json の bgm キーで選ぶ。ADR-0014）と勝利ジングル
+    // （タイトル曲と同じ OGG。無くても cache.exists チェックで止まらない）
     this.load.audio('battle', 'audio/battle.ogg');
+    this.load.audio('battle2', 'audio/battle2.ogg');
+    this.load.audio('battle3', 'audio/battle3.ogg');
     this.load.audio('victory', 'audio/victory.ogg');
 
     // Load character spritesheets (64x64 per frame, 3 cols x 4 rows)
@@ -773,9 +776,10 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   // 戦闘BGM・勝利ジングル（TitleScene の setupMusic / syncMusic の流儀を踏襲）
   // ==========================================================================
-  /** 戦闘BGMの準備。再生はすぐ開始し、シーンを離れたら停止して破棄する */
+  /** 戦闘BGMの準備。曲は章データ（data/maps.json の bgm）で選ぶ。再生はすぐ開始し、シーンを離れたら停止して破棄する */
   setupBattleMusic() {
-    this.battleMusic = this.cache.audio.exists('battle') ? this.sound.add('battle', { loop: true }) : null;
+    const bgmKey = CURRENT_STAGE.bgm || 'battle';
+    this.battleMusic = this.cache.audio.exists(bgmKey) ? this.sound.add(bgmKey, { loop: true }) : null;
     this.victoryJingle = this.cache.audio.exists('victory') ? this.sound.add('victory') : null;
     if (this.battleMusic) AUDIO_SETTINGS.registerBgm(this.battleMusic);
     if (this.victoryJingle) AUDIO_SETTINGS.registerBgm(this.victoryJingle);
