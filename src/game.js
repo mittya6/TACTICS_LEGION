@@ -52,6 +52,8 @@ class SRPGScene extends Phaser.Scene {
     this.load.audio('battle', 'audio/battle.ogg');
     this.load.audio('battle2', 'audio/battle2.ogg');
     this.load.audio('battle3', 'audio/battle3.ogg');
+    // 敵フェーズBGM（全章共通。ADR-0017）
+    this.load.audio('enemy', 'audio/enemy.ogg');
     this.load.audio('victory', 'audio/victory.ogg');
 
     // Load character spritesheets (64x64 per frame, 3 cols x 4 rows)
@@ -788,40 +790,99 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   // 戦闘BGM・勝利ジングル（TitleScene の setupMusic / syncMusic の流儀を踏襲）
   // ==========================================================================
-  /** 戦闘BGMの準備。曲は章データ（data/maps.json の bgm）で選ぶ。再生はすぐ開始し、シーンを離れたら停止して破棄する */
+  /**
+   * 戦闘BGMの準備。プレイヤーフェーズ曲は章データ（data/maps.json の bgm）で選び、
+   * 敵フェーズ曲は全章共通の enemy（ADR-0017）。再生はすぐ開始し、
+   * シーンを離れたら停止して破棄する
+   */
   setupBattleMusic() {
     const bgmKey = CURRENT_STAGE.bgm || 'battle';
     this.battleMusic = this.cache.audio.exists(bgmKey) ? this.sound.add(bgmKey, { loop: true }) : null;
+    this.enemyMusic = this.cache.audio.exists('enemy') ? this.sound.add('enemy', { loop: true }) : null;
     this.victoryJingle = this.cache.audio.exists('victory') ? this.sound.add('victory') : null;
-    if (this.battleMusic) AUDIO_SETTINGS.registerBgm(this.battleMusic);
-    if (this.victoryJingle) AUDIO_SETTINGS.registerBgm(this.victoryJingle);
+    [this.battleMusic, this.enemyMusic, this.victoryJingle]
+      .filter(Boolean)
+      .forEach(sound => AUDIO_SETTINGS.registerBgm(sound));
     this.events.once('shutdown', () => {
       this.sound.off('unlocked', this.syncBattleMusic, this);
       this.sound.off('unlocked', this.playVictoryJingle, this);
       // destroy の前に登録を解除する
-      if (this.battleMusic) AUDIO_SETTINGS.unregisterBgm(this.battleMusic);
-      if (this.victoryJingle) AUDIO_SETTINGS.unregisterBgm(this.victoryJingle);
-      if (this.battleMusic) this.battleMusic.destroy();
-      if (this.victoryJingle) this.victoryJingle.destroy();
+      [this.battleMusic, this.enemyMusic, this.victoryJingle]
+        .filter(Boolean)
+        .forEach(sound => {
+          AUDIO_SETTINGS.unregisterBgm(sound);
+          sound.destroy();
+        });
       this.battleMusic = null;
+      this.enemyMusic = null;
       this.victoryJingle = null;
     });
     this.syncBattleMusic();
   }
 
-  /** 戦闘BGMを再生する（音量は AUDIO_SETTINGS 側で制御）。ロック中はアンロック完了を待つ */
+  /** 現在のフェーズで鳴らすべき曲（敵フェーズ曲が無ければ章の戦闘曲にフォールバック） */
+  phaseMusic() {
+    return this.phase === 'enemy' && this.enemyMusic ? this.enemyMusic : this.battleMusic;
+  }
+
+  /** フェーズに合った戦闘BGMを再生する（音量は AUDIO_SETTINGS 側で制御）。ロック中はアンロック完了を待つ */
   syncBattleMusic() {
-    if (!this.battleMusic) return;
+    const music = this.phaseMusic();
+    if (!music) return;
     if (this.sound.locked) {
       this.sound.once('unlocked', this.syncBattleMusic, this);
-    } else if (!this.battleMusic.isPlaying) {
-      this.battleMusic.play();
+    } else if (!music.isPlaying) {
+      music.play();
     }
+  }
+
+  /**
+   * フェーズ切替でBGMを切り替える（ADR-0017）。
+   * 止める側は pause して再生位置を保持し、戻ってきたら続きから鳴らす
+   * （切替のたびに頭から再生し直さない）。短いクロスフェード付き。
+   */
+  switchPhaseMusic() {
+    const next = this.phaseMusic();
+    const prev = next === this.enemyMusic ? this.battleMusic : this.enemyMusic;
+    if (!next || next === prev) return;
+    if (this.sound.locked) {
+      this.sound.once('unlocked', this.syncBattleMusic, this);
+      return;
+    }
+    if (prev && prev.isPlaying) this.fadeOutPause(prev);
+    if (!next.isPlaying) {
+      next.setVolume(0);
+      if (next.isPaused) next.resume();
+      else next.play();
+      this.tweens.killTweensOf(next);
+      this.tweens.add({
+        targets: next,
+        volume: AUDIO_SETTINGS.bgmVolume(),
+        duration: 400
+      });
+    }
+  }
+
+  fadeOutPause(sound) {
+    this.tweens.killTweensOf(sound);
+    this.tweens.add({
+      targets: sound,
+      volume: 0,
+      duration: 400,
+      onComplete: () => {
+        sound.pause();
+        // 次に resume するとき音量0のままにならないよう戻しておく
+        sound.setVolume(AUDIO_SETTINGS.bgmVolume());
+      }
+    });
   }
 
   stopBattleMusic() {
     this.sound.off('unlocked', this.syncBattleMusic, this);
-    if (this.battleMusic) this.battleMusic.stop();
+    [this.battleMusic, this.enemyMusic].filter(Boolean).forEach(sound => {
+      this.tweens.killTweensOf(sound);
+      sound.stop();
+    });
   }
 
   playVictoryJingle() {
@@ -2570,6 +2631,7 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   startEnemyPhase() {
     this.phase = 'enemy';
+    this.switchPhaseMusic();
     this.state = 'ENEMY_PHASE';
     this.selectedUnit = null;
     this.clearHighlights();
@@ -2594,6 +2656,7 @@ class SRPGScene extends Phaser.Scene {
   startPlayerPhase() {
     this.turn += 1;
     this.phase = 'player';
+    this.switchPhaseMusic();
     this.state = 'ANIMATING';
 
     this.units.forEach(u => {

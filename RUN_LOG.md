@@ -411,3 +411,23 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 既存検証: `tools/verify-ui-menu.js` ALL PASS（`NODE_PATH=/tmp/uimenu-pw/node_modules` 指定。検証環境 /tmp/uimenu-pw は消えていたため playwright-core＋phaser@3.80.1 を再インストールして実行）。
 - スクリーンショット: `verify-info-panel/01-terrain.png`（右下・半透明で後ろの森やユニットが透けて見え、文字は読める）、`01b-terrain-fort.png`、`02-ally-hover.png`（人物パネルが右側中央）を目視確認。半透明の度合いは当初 alpha 0.62 で試し、透けが弱かったため 0.52 に調整した。
 - 未確認: 実機（スマホ）での見え方、半透明の度合いが安田の好みに合うか（濃く／薄くは `TERRAIN_PANEL_ALPHA` 1か所で調整可能）。
+
+## 追記（2026-12-15）: 敵フェーズBGM（ADR-0017）
+
+### 依頼
+- 安田の指示:「TACTICS_LEGIONだけど敵のフェーズではBGMを変更してほしい」
+
+### 実装
+- **ADR**: `adr/0017-敵フェーズBGM.md` を追加し、`adr/README.md` の一覧に1行追加。ADR-0014 の「戦闘中は章の戦闘曲が鳴り続ける」部分を置き換える。既存 ADR ファイルはステータス行を含め変更していない（従来の運用通り）。
+- **新曲**: 敵フェーズ専用BGM候補を3曲生成（中世風R&Bの世界観、暗く緊迫感のある編曲）。採用は 01「影の進軍」（Dマイナー寄り / 126 BPM / 16小節 / 約30.5秒ループ）で `audio/enemy.ogg` / `audio/enemy.mid` に組み込み。02「夜の包囲」（Aフリジアン寄り / 112 BPM / 約34.3秒、静かな緊張）、03「黒鉄の行進」（Cマイナー / 132 BPM / 約29.1秒、重厚な敵軍マーチ）は `music-candidates/enemy-phase-2026-12-15/` に MIDI・OGG・試聴MP3・生成スクリプト・README を保存（差し替えはファイルコピーだけで可能）。
+  - 制作: `generate_enemy_phase.py`（中世風R&B基盤を流用）→ FluidSynth + FluidR3_GM → ラップアラウンドループ → ffmpeg libvorbis -q:a 5。音量は3曲とも平均 −21.0dB に調整。VMに FluidSynth が無かったため、.deb を /tmp に展開して使用（apt update が進まなかったため）。
+- `src/game.js`:
+  - `audio/enemy.ogg` を preload し、`setupBattleMusic` で章の戦闘曲・勝利ジングルと合わせて `AUDIO_SETTINGS` に登録（⚙コンフィグのマスター／BGM音量が敵フェーズ曲にも効く）。
+  - `startEnemyPhase` / `startPlayerPhase` の冒頭で `switchPhaseMusic()` を呼び、400ms クロスフェードで切り替える。止める側は `pause` して再生位置を保持し、戻ったら続きから再生（切替のたびに頭から鳴り直さない）。
+  - 勝利・敗北時は両曲とも停止。敵フェーズ曲が無い場合は章の戦闘曲にフォールバック。会話BGM・勝利ジングルの既存切替は無変更。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disable なし）。
+- `tools/verify-chapter-bgm.js` に敵フェーズ検証を追加（enemy.ogg のデコード・長さ、フェーズ切替で敵曲再生＋章曲 pause、BGM音量が敵曲に効く、プレイヤーフェーズ復帰で章曲が続きから再生＋敵曲 pause、seek 保持）: **PASS 32 / FAIL 0、JS エラー 0**。章別戦闘曲・会話BGM・遷移の従来項目も全て PASS。
+- 既存検証: `tools/verify-ui-menu.js` ALL PASS（ターン終了→敵フェーズ遷移含む）、`tools/verify-battle-bgm.js` PASS 10 / FAIL 0。
+- 未確認: 実機での試聴（採用曲の好み、クロスフェードの長さ、敵フェーズが短いときの切り替わり感）。候補02・03への差し替えはファイルコピーだけで可能。

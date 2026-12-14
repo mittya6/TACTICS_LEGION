@@ -36,7 +36,7 @@ const CHAPTERS = [
   const decoded = await page.evaluate(async () => {
     const ctx = new AudioContext();
     const out = {};
-    for (const name of ['opening', 'battle', 'battle2', 'battle3', 'dialogue', 'victory']) {
+    for (const name of ['opening', 'battle', 'battle2', 'battle3', 'dialogue', 'victory', 'enemy']) {
       const res = await fetch(`audio/${name}.ogg`);
       const buf = await ctx.decodeAudioData(await res.arrayBuffer());
       out[name] = { status: res.status, duration: buf.duration };
@@ -46,6 +46,7 @@ const CHAPTERS = [
   for (const [name, d] of Object.entries(decoded)) {
     check(`${name}.ogg 200 & decodable`, d.status === 200 && d.duration > 1, JSON.stringify(d));
   }
+  check('enemy duration ~30.48s', Math.abs(decoded.enemy.duration - 30.48) < 0.2, `duration=${decoded.enemy.duration}`);
   check('dialogue duration ~56.47s', Math.abs(decoded.dialogue.duration - 56.47) < 0.2, `duration=${decoded.dialogue.duration}`);
 
   const startScene = async (key, data) => {
@@ -128,6 +129,67 @@ const CHAPTERS = [
   const dialogueInfo = await musicInfo('StoryScene');
   check('battle stops on dialogue start', trans2.oldPlaying === false && trans2.oldRegistered === false, JSON.stringify(trans2));
   check('dialogue playing after transition', dialogueInfo.key === 'dialogue' && dialogueInfo.playing, JSON.stringify(dialogueInfo));
+
+
+  // 敵フェーズBGM（ADR-0017）: フェーズ切替で曲が変わり、pauseで再生位置を保持する
+  await startScene('SRPGScene', { stageIndex: 0 });
+  await page.waitForTimeout(1500);
+  const beforeSeek = await page.evaluate(() => window.__game.scene.getScene('SRPGScene').battleMusic.seek);
+  await page.evaluate(() => {
+    const s = window.__game.scene.getScene('SRPGScene');
+    s.phase = 'enemy';
+    s.switchPhaseMusic();
+  });
+  await page.waitForTimeout(800);
+  const enemyInfo = await page.evaluate(() => {
+    const s = window.__game.scene.getScene('SRPGScene');
+    return {
+      enemyKey: s.enemyMusic ? s.enemyMusic.key : null,
+      enemyPlaying: s.enemyMusic ? s.enemyMusic.isPlaying : false,
+      enemyLoop: s.enemyMusic ? s.enemyMusic.loop : false,
+      enemyRegistered: !!s.enemyMusic && AUDIO_SETTINGS.bgmSounds.has(s.enemyMusic),
+      battlePlaying: s.battleMusic.isPlaying,
+      battlePaused: s.battleMusic.isPaused,
+      battleSeek: s.battleMusic.seek
+    };
+  });
+  check('enemy phase: enemy.ogg playing & loop & registered',
+    enemyInfo.enemyKey === 'enemy' && enemyInfo.enemyPlaying && enemyInfo.enemyLoop && enemyInfo.enemyRegistered,
+    JSON.stringify(enemyInfo));
+  check('enemy phase: battle music paused (not stopped)',
+    enemyInfo.battlePlaying === false && enemyInfo.battlePaused === true, JSON.stringify(enemyInfo));
+  // 音量コンフィグが敵フェーズ曲にも効く
+  await page.evaluate(() => AUDIO_SETTINGS.set('bgm', 0.3));
+  await page.waitForTimeout(300);
+  const enemyLowered = await page.evaluate(() => window.__game.scene.getScene('SRPGScene').enemyMusic.volume);
+  await page.evaluate(() => AUDIO_SETTINGS.set('bgm', 1));
+  await page.waitForTimeout(300);
+  const enemyRestored = await page.evaluate(() => window.__game.scene.getScene('SRPGScene').enemyMusic.volume);
+  check('BGM volume setting applies to enemy music',
+    Math.abs(enemyLowered - 0.3) < 0.01 && Math.abs(enemyRestored - 1) < 0.01,
+    `lowered=${enemyLowered} restored=${enemyRestored}`);
+  // プレイヤーフェーズに戻ると章の戦闘曲が続きから再生される
+  await page.evaluate(() => {
+    const s = window.__game.scene.getScene('SRPGScene');
+    s.phase = 'player';
+    s.switchPhaseMusic();
+  });
+  await page.waitForTimeout(800);
+  const backInfo = await page.evaluate(() => {
+    const s = window.__game.scene.getScene('SRPGScene');
+    return {
+      battlePlaying: s.battleMusic.isPlaying,
+      battleSeek: s.battleMusic.seek,
+      enemyPlaying: s.enemyMusic.isPlaying,
+      enemyPaused: s.enemyMusic.isPaused
+    };
+  });
+  check('player phase again: battle music resumes, enemy paused',
+    backInfo.battlePlaying && backInfo.enemyPlaying === false && backInfo.enemyPaused === true,
+    JSON.stringify(backInfo));
+  check('battle music seek preserved across enemy phase (no restart)',
+    backInfo.battleSeek >= beforeSeek - 0.1 && backInfo.battleSeek < beforeSeek + 3,
+    `before=${beforeSeek} after=${backInfo.battleSeek} pausedSeek=${enemyInfo.battleSeek}`);
 
   check('no JS errors', errors.length === 0, errors.join(' / '));
   console.log('audioStatus', JSON.stringify(audioStatus));
