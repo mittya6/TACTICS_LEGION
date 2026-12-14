@@ -58,6 +58,8 @@
     }
     canvas {
       display: block;
+      /* ピンチズーム等のタッチジェスチャをブラウザに奪われず、ゲーム側（ADR-0015）で受ける */
+      touch-action: none;
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>

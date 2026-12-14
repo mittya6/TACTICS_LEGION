@@ -8,7 +8,10 @@ let MOVE_TYPE_NAMES = {};       // 移動タイプの表示名（data/maps.json 
 const HUD_BADGE_WIDTH = 250;    // 左上のフェイズバッジとメニューの幅（ADR-0009）
 const DRAG_THRESHOLD = 8;       // この距離(px)を超えたらドラッグ扱い
 const CAMERA_KEY_SPEED = 600;   // キーによるカメラスクロール速度(画面px/秒)
-const CAMERA_ZOOM = 0.8;        // 戦闘シーンのカメラ倍率（ADR-0006）。UI は専用カメラで等倍
+const CAMERA_ZOOM_DEFAULT = 0.8; // 戦闘シーンのカメラ倍率の既定値（ADR-0006、ADR-0015）。UI は専用カメラで等倍
+const CAMERA_ZOOM_MIN = 0.5;     // ズーム下限。全章のマップ全体が画面に収まる倍率（第3章 1536×1152 がちょうど収まる）
+const CAMERA_ZOOM_MAX = 2.0;     // ズーム上限。タイルが画面上 128px になる
+const CAMERA_WHEEL_ZOOM_RATE = 0.001; // ホイール deltaY 1あたりの倍率変化（exp で滑らかに効かせる）
 const PHASE_COLORS = { player: '#9cc4ff', enemy: '#ff9d8c' }; // 革地のフェイズバッジ上で読める色
 const HP_BAR_WIDTH = 46;        // ユニット上の HP バーの最大幅(px)
 const INFO_PORTRAIT_SIZE = 72;  // 情報ウィンドウの顔グラ表示サイズ(px)
@@ -88,6 +91,10 @@ class SRPGScene extends Phaser.Scene {
     this.modalLayer = this.add.container(0, 0);
     this.menuLayer = this.add.container(0, 0); // ☰ メニュー・説明パネル（最前面。開いている間は全画面ブロッカーでマップ操作を遮断）
     this.menuMode = null; // null | 'menu' | 'panel'
+    this.cameraZoom = CAMERA_ZOOM_DEFAULT; // 章開始のたびに既定倍率へ戻す（ADR-0015）
+    this.pinch = null;    // ピンチ中のみ { pointers, startDist, startZoom, anchorWorld }
+    this.mapPressed = false;
+    this.dragging = false;
 
     // HUD・情報ウィンドウ・モーダルは画面固定。マップ全体をカメラでスクロールする
     [this.uiLayer, this.infoLayer, this.modalLayer, this.menuLayer].forEach(layer => layer.setScrollFactor(0));
@@ -589,7 +596,7 @@ class SRPGScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: PHASE_COLORS.player
     });
-    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD/矢印キー: カメラ移動', {
+    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD/矢印キー: カメラ移動　ホイール/ピンチ: ズーム', {
       fontSize: '12px',
       color: UI.cream,
       backgroundColor: '#2e1d0ecc',
@@ -738,10 +745,12 @@ class SRPGScene extends Phaser.Scene {
       '右クリック / ESC: キャンセル（メニューも閉じる）',
       'ドラッグ: カメラ移動（地図を掴んで引く）',
       'WASD / 矢印キー: カメラ移動（押している間）',
+      'マウスホイール: ズーム（カーソル位置を中心に拡大・縮小）',
+      'ピンチアウト / ピンチイン: ズーム（スマホ）',
       '',
       '☰ メニュー: 勝利条件・ターン終了・危険範囲・Config'
     ];
-    this.openTextPanel('キー操作説明', lines, 500, 300);
+    this.openTextPanel('キー操作説明', lines, 500, 320);
   }
 
   /** 画面中央の羊皮紙パネルに見出しと本文を出す。閉じるボタン・外側クリック・ESC・右クリックで閉じる */
@@ -1278,8 +1287,9 @@ class SRPGScene extends Phaser.Scene {
    */
   setupCameras() {
     const main = this.cameras.main;
-    main.setZoom(CAMERA_ZOOM);
-    main.setBounds(0, 0, MAP_WIDTH, MAP_HEIGHT);
+    main.setZoom(this.cameraZoom);
+    // setBounds は使わない: Phaser の bounds クランプは zoom を考慮せず、拡大時に
+    // マップ端までスクロールできなくなる。範囲クランプは setCameraScroll が一手に担う（ADR-0015）
     this.uiCamera = this.cameras.add(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
     const uiLayers = [this.uiLayer, this.infoLayer, this.modalLayer, this.menuLayer];
     const worldLayers = [
@@ -1292,12 +1302,12 @@ class SRPGScene extends Phaser.Scene {
 
   /**
    * Phaser の zoom はカメラ中心基準なので、画面左上に見えるワールド座標は scroll + この値になる。
-   * setBounds のクランプもこの基準で動くため、手動クランプも同じ基準に揃える
+   * 手動クランプ（setCameraScroll）もこの基準に揃える
    */
   viewOffset() {
     return {
-      x: (SCREEN_WIDTH - SCREEN_WIDTH / CAMERA_ZOOM) / 2,
-      y: (SCREEN_HEIGHT - SCREEN_HEIGHT / CAMERA_ZOOM) / 2
+      x: (SCREEN_WIDTH - SCREEN_WIDTH / this.cameraZoom) / 2,
+      y: (SCREEN_HEIGHT - SCREEN_HEIGHT / this.cameraZoom) / 2
     };
   }
 
@@ -1310,8 +1320,20 @@ class SRPGScene extends Phaser.Scene {
   // 6. Input Handling & Player Interaction Flow
   // ==========================================================================
   setupInputs() {
+    // ピンチ用に同時タッチのポインタを確保する（マウス＋タッチ2本分）。
+    // 既定では pointersTotal が 2 で、タッチは1本しか拾えない（配列の長さとは別）。
+    // シーン再起動で増え続けないよう、足りない分だけ追加する
+    const pointersTotal = this.input.manager.pointersTotal;
+    if (pointersTotal < 3) this.input.addPointer(3 - pointersTotal);
+    this.setupWheelZoom();
+
     // currentlyOver: ポインタ下の操作可能UI（ボタン・情報ウィンドウ）。UI上の操作はマップへ通さない
     this.input.on('pointermove', (pointer, currentlyOver) => {
+      // ピンチ中はズームだけを行い、ドラッグ・ホバー・タイル指示には一切回さない
+      if (this.pinch) {
+        this.updatePinch();
+        return;
+      }
       // マップ上で左ボタンを押したまま閾値以上動かしたらドラッグ（カメラを逆方向へスクロール）
       if (this.mapPressed && pointer.isDown) {
         const dx = pointer.x - pointer.downX; // 画面px（閾値判定用）
@@ -1319,9 +1341,15 @@ class SRPGScene extends Phaser.Scene {
         if (!this.dragging && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
           this.dragging = true;
           this.dragStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
+          this.dragStartPointer = { x: pointer.downX, y: pointer.downY };
         }
         if (this.dragging) {
-          this.setCameraScroll(this.dragStartScroll.x - dx / CAMERA_ZOOM, this.dragStartScroll.y - dy / CAMERA_ZOOM);
+          const dragX = pointer.x - this.dragStartPointer.x;
+          const dragY = pointer.y - this.dragStartPointer.y;
+          this.setCameraScroll(
+            this.dragStartScroll.x - dragX / this.cameraZoom,
+            this.dragStartScroll.y - dragY / this.cameraZoom
+          );
           return;
         }
       }
@@ -1348,6 +1376,19 @@ class SRPGScene extends Phaser.Scene {
         return;
       }
 
+      // 2本目が触れたらピンチ開始（1本目がマップ上から始まっているときだけ）。
+      // 開始した時点でドラッグ・タイル指示の起点は取り消すので、ピンチ中・直後に誤発火しない
+      const down = this.input.manager.pointers.filter(pt => pt.isDown);
+      if (down.length >= 2) {
+        if (!this.pinch && (this.mapPressed || this.dragging) && this.canZoom()) {
+          this.startPinch(down[0], down[1]);
+        } else {
+          this.mapPressed = false;
+          this.dragging = false;
+        }
+        return;
+      }
+
       // UI上の押下はマップ操作の起点にしない
       this.mapPressed = currentlyOver.length === 0;
       this.dragging = false;
@@ -1355,6 +1396,14 @@ class SRPGScene extends Phaser.Scene {
 
     // タイル指示は pointerup で発火。ドラッグだった場合は抑止する
     this.input.on('pointerup', pointer => {
+      // ピンチの指が離れたら終了。残った指は mapPressed が落ちているので、
+      // そのまま離してもタイル指示は発火せず、ドラッグも再開しない（離して触り直す）
+      if (this.pinch && this.pinch.pointers.includes(pointer)) {
+        this.pinch = null;
+        this.mapPressed = false;
+        this.dragging = false;
+        return;
+      }
       const wasMapPress = this.mapPressed;
       const wasDragging = this.dragging;
       this.mapPressed = false;
@@ -1367,11 +1416,96 @@ class SRPGScene extends Phaser.Scene {
       this.handleTileClick(tx, ty);
     });
 
+    // キャンバス外で離した場合も、押下・ピンチの状態を持ち越さない
+    this.input.on('pointerupoutside', pointer => {
+      if (this.pinch && this.pinch.pointers.includes(pointer)) this.pinch = null;
+      this.mapPressed = false;
+      this.dragging = false;
+    });
+
     this.cameraKeys = this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT');
 
     this.input.keyboard.on('keydown-ESC', () => {
       this.handleCancel();
     });
+  }
+
+  /** ズームしてよい状態か。メニュー・行動メニュー・戦闘予測の表示中は、UI とマップの位置関係が崩れるので止める */
+  canZoom() {
+    return this.scene.isActive() && !this.isMenuOpen()
+      && this.state !== 'ACTION_MENU' && this.state !== 'BATTLE_FORECAST';
+  }
+
+  /**
+   * マウスホイールでズームする。Phaser の wheel イベントではなく canvas の DOM イベントで受け、
+   * passive: false で preventDefault してページスクロール・ブラウザのピンチズーム（Ctrl+ホイール）と競合させない。
+   * シーンを離れたらリスナーを外す（タイトル画面等で効かないように）
+   */
+  setupWheelZoom() {
+    const canvas = this.game.canvas;
+    this.wheelHandler = event => {
+      event.preventDefault();
+      if (!this.canZoom() || event.deltaY === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      // 表示サイズ（FIT 縮小後）から内部座標 768×576 へ変換する
+      const sx = (event.clientX - rect.left) * SCREEN_WIDTH / rect.width;
+      const sy = (event.clientY - rect.top) * SCREEN_HEIGHT / rect.height;
+      // deltaMode: 0=px / 1=行 / 2=ページ。行・ページ単位の環境でも同じ効き方に揃える
+      const unit = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? SCREEN_HEIGHT : 1);
+      const factor = Math.exp(-event.deltaY * unit * CAMERA_WHEEL_ZOOM_RATE);
+      this.setZoomAt(this.cameraZoom * factor, sx, sy);
+    };
+    canvas.addEventListener('wheel', this.wheelHandler, { passive: false });
+    this.events.once('shutdown', () => canvas.removeEventListener('wheel', this.wheelHandler));
+  }
+
+  /**
+   * 画面上の点 (screenX, screenY) を中心にズームする。
+   * anchorWorld を渡すと、そのワールド座標が画面上の点に来るよう合わせる（ピンチ用）。
+   * 渡さなければ、今その画面位置に見えているワールド座標を固定する（ホイール用）。
+   * マップ端では setCameraScroll のクランプが優先される
+   */
+  setZoomAt(targetZoom, screenX, screenY, anchorWorld = null) {
+    const zoom = Phaser.Math.Clamp(targetZoom, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
+    const anchor = anchorWorld || this.cameras.main.getWorldPoint(screenX, screenY);
+    this.cameraZoom = zoom;
+    this.cameras.main.setZoom(zoom);
+    const off = this.viewOffset();
+    // 画面左上のワールド座標 = anchor - 画面位置 ÷ zoom。scroll はそこからオフセットを引いたもの
+    this.setCameraScroll(anchor.x - screenX / zoom - off.x, anchor.y - screenY / zoom - off.y);
+    // ドラッグ中にズームしたら、掴んでいる点がずれないようドラッグの起点を取り直す
+    if (this.dragging) {
+      const p = this.input.activePointer;
+      this.dragStartScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
+      this.dragStartPointer = { x: p.x, y: p.y };
+    }
+  }
+
+  /** ピンチ開始。2本指の中点の下にあるワールド座標を固定点として覚える */
+  startPinch(p1, p2) {
+    const midX = (p1.x + p2.x) / 2;
+    const midY = (p1.y + p2.y) / 2;
+    this.pinch = {
+      pointers: [p1, p2],
+      startDist: Math.max(1, Math.hypot(p1.x - p2.x, p1.y - p2.y)),
+      startZoom: this.cameraZoom,
+      anchorWorld: this.cameras.main.getWorldPoint(midX, midY)
+    };
+    this.mapPressed = false;
+    this.dragging = false;
+  }
+
+  /** ピンチ中: 指の距離の比で倍率を決め、中点の移動にも追随する（パン兼用） */
+  updatePinch() {
+    const [p1, p2] = this.pinch.pointers;
+    if (!p1.isDown || !p2.isDown) return;
+    const dist = Math.max(1, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+    const midX = (p1.x + p2.x) / 2;
+    const midY = (p1.y + p2.y) / 2;
+    this.setZoomAt(
+      this.pinch.startZoom * dist / this.pinch.startDist,
+      midX, midY, this.pinch.anchorWorld
+    );
   }
 
   updateCursor(tx, ty) {
@@ -1383,12 +1517,21 @@ class SRPGScene extends Phaser.Scene {
   /** カメラを指定位置へスクロールする（マップ範囲でクランプ） */
   setCameraScroll(x, y) {
     const off = this.viewOffset();
-    const viewW = SCREEN_WIDTH / CAMERA_ZOOM;
-    const viewH = SCREEN_HEIGHT / CAMERA_ZOOM;
-    this.cameras.main.setScroll(
-      Phaser.Math.Clamp(x, -off.x, Math.max(-off.x, MAP_WIDTH - viewW - off.x)),
-      Phaser.Math.Clamp(y, -off.y, Math.max(-off.y, MAP_HEIGHT - viewH - off.y))
-    );
+    const viewW = SCREEN_WIDTH / this.cameraZoom;
+    const viewH = SCREEN_HEIGHT / this.cameraZoom;
+    // 画面左上に見えるワールド座標（scroll + オフセット）の側でクランプする
+    const left = this.clampViewOrigin(x + off.x, viewW, MAP_WIDTH);
+    const top = this.clampViewOrigin(y + off.y, viewH, MAP_HEIGHT);
+    this.cameras.main.setScroll(left - off.x, top - off.y);
+  }
+
+  /**
+   * 表示範囲の左上（ワールド座標）のクランプ。
+   * 表示範囲がマップより小さいときはマップ内に収め、大きいとき（縮小しきったとき）はマップを中央に置く
+   */
+  clampViewOrigin(origin, viewSize, mapSize) {
+    if (viewSize >= mapSize) return (mapSize - viewSize) / 2;
+    return Phaser.Math.Clamp(origin, 0, mapSize - viewSize);
   }
 
   /** WASD / 矢印キーによるカメラスクロール（フレームレート非依存） */
@@ -1400,7 +1543,7 @@ class SRPGScene extends Phaser.Scene {
     const dy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
     if (dx === 0 && dy === 0) return;
     const cam = this.cameras.main;
-    const step = CAMERA_KEY_SPEED * delta / 1000 / CAMERA_ZOOM; // 画面上の体感速度を一定に保つ
+    const step = CAMERA_KEY_SPEED * delta / 1000 / this.cameraZoom; // 画面上の体感速度を一定に保つ
     this.setCameraScroll(cam.scrollX + dx * step, cam.scrollY + dy * step);
   }
 
@@ -1408,8 +1551,8 @@ class SRPGScene extends Phaser.Scene {
   scrollToTile(tx, ty) {
     const cam = this.cameras.main;
     const off = this.viewOffset();
-    const viewW = SCREEN_WIDTH / CAMERA_ZOOM;
-    const viewH = SCREEN_HEIGHT / CAMERA_ZOOM;
+    const viewW = SCREEN_WIDTH / this.cameraZoom;
+    const viewH = SCREEN_HEIGHT / this.cameraZoom;
     // 画面左上に見えているワールド座標（scroll + オフセット）で判定する
     const x = Phaser.Math.Clamp(cam.scrollX + off.x, (tx + 2) * TILE_SIZE - viewW, (tx - 1) * TILE_SIZE);
     const y = Phaser.Math.Clamp(cam.scrollY + off.y, (ty + 2) * TILE_SIZE - viewH, (ty - 1) * TILE_SIZE);
@@ -1721,9 +1864,9 @@ class SRPGScene extends Phaser.Scene {
     // 画面座標 = (ワールド座標 - 画面左上のワールド座標) × zoom
     const cam = this.cameras.main;
     const off = this.viewOffset();
-    const screenX = (unit.x * TILE_SIZE - (cam.scrollX + off.x)) * CAMERA_ZOOM;
-    const screenY = (unit.y * TILE_SIZE - (cam.scrollY + off.y)) * CAMERA_ZOOM;
-    let mx = screenX + TILE_SIZE * CAMERA_ZOOM + 8;
+    const screenX = (unit.x * TILE_SIZE - (cam.scrollX + off.x)) * this.cameraZoom;
+    const screenY = (unit.y * TILE_SIZE - (cam.scrollY + off.y)) * this.cameraZoom;
+    let mx = screenX + TILE_SIZE * this.cameraZoom + 8;
     if (mx + menuW > SCREEN_WIDTH - 8) {
       mx = screenX - menuW - 8;
     }
@@ -2243,7 +2386,7 @@ class SRPGScene extends Phaser.Scene {
 
   /**
    * 必殺カットイン（約 0.4 秒）。攻撃側の顔グラ＋「必殺！」。画面固定の UI カメラ側（modalLayer）に出すので、
-   * カメラの zoom 0.8・スクロールの影響を受けない（ADR-0006）。表示中は state が ANIMATING のため入力は通らない
+   * カメラの zoom・スクロールの影響を受けない（ADR-0006、ADR-0015）。表示中は state が ANIMATING のため入力は通らない
    */
   showCritCutIn(attacker, onDone) {
     const h = 112;
