@@ -3,7 +3,10 @@
 // ============================================================================
 
 const INFO_WINDOW_WIDTH = 280;
-const INFO_PANEL_MARGIN = 8;    // 右上の常設情報パネルの画面端からの余白（ADR-0011）
+const INFO_PANEL_MARGIN = 8;    // 常設情報パネルの画面端からの余白（ADR-0011、配置は ADR-0016）
+const TERRAIN_PANEL_HEIGHT = 214; // 地形パネルの高さ。右下に置く（下端から INFO_PANEL_MARGIN）
+const UNIT_PANEL_HEIGHT = 406;    // 人物パネルの高さ。右側の縦中央に置く
+const TERRAIN_PANEL_ALPHA = 0.52; // 地形パネルの地の不透明度。後ろのマップが見えるよう半透明にする（文字は不透明のまま）
 let MOVE_TYPE_NAMES = {};       // 移動タイプの表示名（data/maps.json の moveTypeNames）
 const HUD_BADGE_WIDTH = 250;    // 左上のフェイズバッジとメニューの幅（ADR-0009）
 const DRAG_THRESHOLD = 8;       // この距離(px)を超えたらドラッグ扱い
@@ -858,23 +861,25 @@ class SRPGScene extends Phaser.Scene {
   }
 
   /**
-   * 右上の常設情報パネル（ADR-0011）。内容は2モードで切り替わる:
-   *  - 'terrain': カーソル下のタイルの地形情報（キャラがいない／選択中でないとき）
-   *  - 'unit'   : キャラクター情報（カーソル下のキャラ、または選択中のキャラ）
+   * 常設情報パネル（ADR-0011、配置は ADR-0016）。内容は2モードで切り替わる:
+   *  - 'terrain': カーソル下のタイルの地形情報（キャラがいない／選択中でないとき）。右下に半透明で表示
+   *  - 'unit'   : キャラクター情報（カーソル下のキャラ、または選択中のキャラ）。右側の縦中央に表示
    * 'none' は戦闘予測の表示中だけ隠す（予測ウィンドウに両者の情報があるため）。いずれも羊皮紙＋金縁
    */
   buildInfoWindow() {
     const x = SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN;
-    this.terrainPanel = this.buildTerrainPanel(x, INFO_PANEL_MARGIN);
-    this.unitPanel = this.buildUnitPanel(x, INFO_PANEL_MARGIN);
+    const terrainY = SCREEN_HEIGHT - TERRAIN_PANEL_HEIGHT - INFO_PANEL_MARGIN;
+    const unitY = (SCREEN_HEIGHT - UNIT_PANEL_HEIGHT) / 2;
+    this.terrainPanel = this.buildTerrainPanel(x, terrainY);
+    this.unitPanel = this.buildUnitPanel(x, unitY);
     this.infoLayer.add([this.terrainPanel, this.unitPanel]);
     this.setInfoMode('terrain');
   }
 
   /** パネル1枚分の土台を作る。地の矩形は interactive にして、パネル下のマップへクリックを通さない */
-  createInfoPanelBase(x, y, h) {
+  createInfoPanelBase(x, y, h, alpha = 0.96) {
     const container = this.add.container(x, y);
-    const [bg, frame] = createPanel(this, 0, 0, INFO_WINDOW_WIDTH, h, { alpha: 0.96 });
+    const [bg, frame] = createPanel(this, 0, 0, INFO_WINDOW_WIDTH, h, { alpha });
     bg.setInteractive();
     bg.setScrollFactor(0);
     container.add([bg, frame]);
@@ -894,11 +899,11 @@ class SRPGScene extends Phaser.Scene {
   /** 地形パネル。表示項目はすべて data/maps.json の terrain（name / def / avo / heal / cost / desc）由来 */
   buildTerrainPanel(x, y) {
     const w = INFO_WINDOW_WIDTH;
-    const panel = this.createInfoPanelBase(x, y, 214);
+    const panel = this.createInfoPanelBase(x, y, TERRAIN_PANEL_HEIGHT, TERRAIN_PANEL_ALPHA);
     const head = this.add.text(18, 12, '地形', {
       fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.crimson
     });
-    const box = this.add.rectangle(14, 36, w - 28, 164, 0xd6c28f, 0.55).setOrigin(0, 0);
+    const box = this.add.rectangle(14, 36, w - 28, 164, 0xd6c28f, 0.35).setOrigin(0, 0); // 半透明の地に合わせて薄くし、後ろのマップを見せる
     box.setStrokeStyle(1, 0x8a6a30);
     this.terrainTitle = this.add.text(22, 42, '', {
       fontFamily: UI.serif, fontSize: '17px', fontStyle: 'bold', color: UI.ink
@@ -916,7 +921,7 @@ class SRPGScene extends Phaser.Scene {
   /** キャラクターパネル。従来のユニット情報ウィンドウの項目（顔グラ・名前・クラス・Lv・HP・能力値・武器・台詞・3すくみ）を維持 */
   buildUnitPanel(x, y) {
     const w = INFO_WINDOW_WIDTH;
-    const panel = this.createInfoPanelBase(x, y, 406);
+    const panel = this.createInfoPanelBase(x, y, UNIT_PANEL_HEIGHT);
     const boxW = w - 28;
     const unitBox = this.add.rectangle(14, 14, boxW, 282, 0xd6c28f, 0.55).setOrigin(0, 0);
     unitBox.setStrokeStyle(1, 0x8a6a30);
@@ -1016,7 +1021,7 @@ class SRPGScene extends Phaser.Scene {
   }
 
   /**
-   * 右上パネルの内容を更新する。(tx, ty) のキャラがいればキャラ情報、いなければ地形情報。
+   * 情報パネルの内容を更新する。(tx, ty) のキャラがいればキャラ情報、いなければ地形情報。
    * preferSelected（マウスホバー時）は選択中キャラを最優先する。マップ外の座標は無視して直前の表示を保つ
    */
   updateInfoPanel(tx, ty, preferSelected = false) {
@@ -1767,7 +1772,7 @@ class SRPGScene extends Phaser.Scene {
     this.state = 'ACTION_MENU';
     this.modalLayer.removeAll(true);
     this.clearHighlights();
-    this.updateInfoPanel(unit.x, unit.y); // 戦闘予測から戻ったとき、隠していた右上パネルを再表示する
+    this.updateInfoPanel(unit.x, unit.y); // 戦闘予測から戻ったとき、隠していた情報パネルを再表示する
 
     const targets = this.getTargetsInRangeFromPos(unit, unit.x, unit.y);
     this.validTargets = targets;
@@ -2000,7 +2005,7 @@ class SRPGScene extends Phaser.Scene {
   openBattleForecast(attacker, defender) {
     this.state = 'BATTLE_FORECAST';
     this.modalLayer.removeAll(true);
-    this.setInfoMode('none'); // 予測ウィンドウに両者の情報があるので右上パネルは隠す
+    this.setInfoMode('none'); // 予測ウィンドウに両者の情報があるので情報パネルは隠す
 
     const forecast = calculateCombatForecast(attacker, defender);
     const attW = WEAPONS[attacker.weapon];

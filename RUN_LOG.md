@@ -389,3 +389,25 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 既存検証: `tools/verify-ui-menu.js` ALL PASS、`tools/verify-info-panel.js` ALL PASS（いずれも絶対パス指定で実行。verify-ui-menu は `NODE_PATH=/tmp/uimenu-pw/node_modules` が必要）。
 - スクリーンショット: `verify-zoom/` の 01-default-zoom / 02-wheel-zoom-in / 03-min-zoom-whole-map / 04-max-zoom / 05-key-help / 06-pinch-zoom-in / 07-action-menu-zoom-blocked / 08-chapter1-min-zoom。目視でも UI 等倍・マップ全体表示・説明パネルの収まりを確認。
 - 未確認: 実機スマホでのピンチの指触り（ヘッドレスの CDP タッチで代替）、実マウス／トラックパッドでのホイールの効き具合（倍率変化の速さは好みで調整余地あり）、最大ズーム時のスプライトの見た目（pixelArt 設定のため拡大でドット感が出る可能性）。
+
+## 追記（2026-12-14）: 情報パネルの配置変更（ADR-0016）
+
+### 依頼
+- 安田の指示:「マップで表示される地形情報は右上から右下へ移動。後ろに隠れたマップ情報もわかるように半透明にしてほしい。人物情報は右上から右側の中央部に表示」
+
+### 実装
+- **ADR**: `adr/0016-情報パネルの配置変更.md` を追加し、`adr/README.md` の一覧に1行追加。ADR-0011 の「右上に1枚」配置の部分を置き換える。2モード切り替え・選択優先・直前表示の保持・戦闘予測中は隠す等の ADR-0011 のその他の決定は維持。既存 ADR ファイルはステータス行を含め変更していない（従来の運用通り）。
+- `src/game.js`:
+  - 地形パネルを右下へ（右端・下端から各8px、280×214px は従来通り）。地の不透明度 0.96→0.52、内枠の塗り 0.55→0.35 にして後ろのマップが透けて見えるようにした。文字・金縁は不透明のまま。
+  - 人物パネルを右側の縦中央へ（右端から8px、中心 y=288px、280×406px・不透明度0.96 は従来通り）。
+  - 高さ・不透明度を定数化（`TERRAIN_PANEL_HEIGHT` / `UNIT_PANEL_HEIGHT` / `TERRAIN_PANEL_ALPHA`）。「右上パネル」と書いていたコメントを実態に合わせて更新。
+- バランス・ゲームロジック・音楽・data/*.json は無変更。
+
+### 検証
+- `npm run lint` エラーなし（eslint-disable なし）。
+- `tools/verify-info-panel.js` を新配置に更新（配置・半透明・文字不透明の検証項目を2件追加、パネル上のカーソル保持テストの座標を右下へ変更）: **PASS 28 / FAIL 0、JS エラー 0**。
+  - 地形パネル: x=480, y=354（右端・下端から8px）、地の alpha 0.52、文字 alpha 1。人物パネル: x=480, y=85（中心288px＝縦中央）、alpha 0.96。
+  - 従来項目も全て PASS（各地形の表示、味方・敵ホバー、選択優先、解除後の復帰、HUD／パネル上での表示保持、☰ メニュー開閉、表示中パネルのみ入力有効、戦闘予測中は隠れて戻ると再表示、スクロールバーなし）。
+- 既存検証: `tools/verify-ui-menu.js` ALL PASS（`NODE_PATH=/tmp/uimenu-pw/node_modules` 指定。検証環境 /tmp/uimenu-pw は消えていたため playwright-core＋phaser@3.80.1 を再インストールして実行）。
+- スクリーンショット: `verify-info-panel/01-terrain.png`（右下・半透明で後ろの森やユニットが透けて見え、文字は読める）、`01b-terrain-fort.png`、`02-ally-hover.png`（人物パネルが右側中央）を目視確認。半透明の度合いは当初 alpha 0.62 で試し、透けが弱かったため 0.52 に調整した。
+- 未確認: 実機（スマホ）での見え方、半透明の度合いが安田の好みに合うか（濃く／薄くは `TERRAIN_PANEL_ALPHA` 1か所で調整可能）。
