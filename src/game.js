@@ -4,7 +4,9 @@
 
 const INFO_WINDOW_WIDTH = 280;
 const INFO_PANEL_MARGIN = 8;    // 常設情報パネルの画面端からの余白（ADR-0011、配置は ADR-0016）
-const TERRAIN_PANEL_HEIGHT = 214; // 地形パネルの高さ。右下に置く（下端から INFO_PANEL_MARGIN）
+const TERRAIN_PANEL_HEIGHT = 148; // 地形パネルの高さ（ADR-0018 で 214 から圧縮）。下端から INFO_PANEL_MARGIN
+const TERRAIN_FLIP_ENTER = 16;    // フリップ判定: パネル矩形をこの分だけ広げた範囲にカーソルが入ったら反対側へ（ADR-0018）
+const TERRAIN_FLIP_EXIT = 40;     // フリップ判定: パネル上端からこの分だけ上へ離れたら右下へ戻る（ヒステリシス）
 const UNIT_PANEL_HEIGHT = 406;    // 人物パネルの高さ。右側の縦中央に置く
 const TERRAIN_PANEL_ALPHA = 0.52; // 地形パネルの地の不透明度。後ろのマップが見えるよう半透明にする（文字は不透明のまま）
 let MOVE_TYPE_NAMES = {};       // 移動タイプの表示名（data/maps.json の moveTypeNames）
@@ -923,7 +925,8 @@ class SRPGScene extends Phaser.Scene {
 
   /**
    * 常設情報パネル（ADR-0011、配置は ADR-0016）。内容は2モードで切り替わる:
-   *  - 'terrain': カーソル下のタイルの地形情報（キャラがいない／選択中でないとき）。右下に半透明で表示
+   *  - 'terrain': カーソル下のタイルの地形情報（キャラがいない／選択中でないとき）。右下に半透明で表示し、
+   *               カーソルが右下に来たら左下へフリップする（ADR-0018）
    *  - 'unit'   : キャラクター情報（カーソル下のキャラ、または選択中のキャラ）。右側の縦中央に表示
    * 'none' は戦闘予測の表示中だけ隠す（予測ウィンドウに両者の情報があるため）。いずれも羊皮紙＋金縁
    */
@@ -931,6 +934,7 @@ class SRPGScene extends Phaser.Scene {
     const x = SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN;
     const terrainY = SCREEN_HEIGHT - TERRAIN_PANEL_HEIGHT - INFO_PANEL_MARGIN;
     const unitY = (SCREEN_HEIGHT - UNIT_PANEL_HEIGHT) / 2;
+    this.terrainPanelSide = 'right'; // 地形パネルの定位置は右下。カーソルが右下に来たら左下へフリップ（ADR-0018）
     this.terrainPanel = this.buildTerrainPanel(x, terrainY);
     this.unitPanel = this.buildUnitPanel(x, unitY);
     this.infoLayer.add([this.terrainPanel, this.unitPanel]);
@@ -957,26 +961,97 @@ class SRPGScene extends Phaser.Scene {
     });
   }
 
-  /** 地形パネル。表示項目はすべて data/maps.json の terrain（name / def / avo / heal / cost / desc）由来 */
+  /**
+   * 地形パネル。表示項目はすべて data/maps.json の terrain（name / def / avo / heal / cost / desc）由来。
+   * 情報優先度（ADR-0018）: 地形名と守備・回避補正値を上部に大きく、説明は中段、移動コストは最下部に小さく1行
+   */
   buildTerrainPanel(x, y) {
     const w = INFO_WINDOW_WIDTH;
     const panel = this.createInfoPanelBase(x, y, TERRAIN_PANEL_HEIGHT, TERRAIN_PANEL_ALPHA);
-    const head = this.add.text(18, 12, '地形', {
-      fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.crimson
-    });
-    const box = this.add.rectangle(14, 36, w - 28, 164, 0xd6c28f, 0.35).setOrigin(0, 0); // 半透明の地に合わせて薄くし、後ろのマップを見せる
+    const box = this.add.rectangle(14, 8, w - 28, TERRAIN_PANEL_HEIGHT - 16, 0xd6c28f, 0.35).setOrigin(0, 0); // 半透明の地に合わせて薄くし、後ろのマップを見せる
     box.setStrokeStyle(1, 0x8a6a30);
-    this.terrainTitle = this.add.text(22, 42, '', {
-      fontFamily: UI.serif, fontSize: '17px', fontStyle: 'bold', color: UI.ink
+    const head = this.add.text(w - 22, 14, '地形', {
+      fontFamily: UI.serif, fontSize: '13px', fontStyle: 'bold', color: UI.crimson
+    }).setOrigin(1, 0);
+    this.terrainTitle = this.add.text(22, 12, '', {
+      fontFamily: UI.serif, fontSize: '20px', fontStyle: 'bold', color: UI.ink
     });
-    this.terrainStats = this.add.text(22, 68, '', { fontSize: '13px', color: UI.teal });
-    const costHead = this.add.text(22, 92, '移動コスト', { fontSize: '11px', color: UI.inkSoft });
-    this.terrainCost = this.add.text(22, 108, '', { fontSize: '13px', color: UI.ink, lineSpacing: 4 });
-    this.terrainDesc = this.add.text(22, 152, '', {
+    this.terrainStats = this.add.text(22, 40, '', {
+      fontSize: '19px', fontStyle: 'bold', color: UI.teal
+    });
+    this.terrainDesc = this.add.text(22, 72, '', {
       fontSize: '11px', color: UI.inkSoft, wordWrap: { width: w - 44, useAdvancedWrap: true }
     });
-    panel.add([head, box, this.terrainTitle, this.terrainStats, costHead, this.terrainCost, this.terrainDesc]);
+    const divider = this.add.rectangle(22, 112, w - 44, 1, 0x8a6a30, 0.6).setOrigin(0, 0);
+    this.terrainCostHead = this.add.text(22, 120, '移動コスト', { fontSize: '11px', color: UI.inkSoft });
+    this.terrainCost = this.add.text(86, 120, '', { fontSize: '11px', color: UI.ink });
+    panel.add([box, head, this.terrainTitle, this.terrainStats, this.terrainDesc, divider, this.terrainCostHead, this.terrainCost]);
     return panel;
+  }
+
+  /** 地形パネルを指定側（'right' 定位置／'left' フリップ先）の下隅へ移す */
+  setTerrainPanelSide(side) {
+    if (this.terrainPanelSide === side) return false;
+    this.terrainPanelSide = side;
+    this.terrainPanel.setX(side === 'left'
+      ? INFO_PANEL_MARGIN
+      : SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN);
+    return true;
+  }
+
+  /**
+   * カーソルの画面位置（内部座標）で地形パネルのフリップを判定する（ADR-0018）。
+   * パネルのある側の下部に入ったら反対側へ逃がし、下部から離れたら右下へ戻す。
+   * 入る境界（パネル矩形＋TERRAIN_FLIP_ENTER）と戻る境界（中央寄り・上方向に余分な距離）を
+   * ずらしてあるので、境界付近で左右にチラつかない。フリップしたら true
+   */
+  updateTerrainPanelFlip(px, py) {
+    const top = SCREEN_HEIGHT - TERRAIN_PANEL_HEIGHT - INFO_PANEL_MARGIN;
+    const rightEdge = SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN - TERRAIN_FLIP_ENTER;
+    const leftEdge = INFO_PANEL_MARGIN + INFO_WINDOW_WIDTH + TERRAIN_FLIP_ENTER;
+    const inBottom = py >= top - TERRAIN_FLIP_ENTER;
+    if (this.terrainPanelSide === 'right' && inBottom && px >= rightEdge) {
+      return this.setTerrainPanelSide('left');
+    }
+    if (this.terrainPanelSide === 'left' && inBottom && px <= leftEdge) {
+      return this.setTerrainPanelSide('right');
+    }
+    // 下部から離れた（上へ／中央へ）ら定位置の右下へ戻す。中央の戻り境界は入る境界より内側
+    if (this.terrainPanelSide === 'left' && (py < top - TERRAIN_FLIP_EXIT
+      || (px > leftEdge + 24 && px < rightEdge - 24))) {
+      return this.setTerrainPanelSide('right');
+    }
+    return false;
+  }
+
+  /**
+   * ホバー処理を止めるべきか。UI 上では止めるが、地形パネルのフリップ（ADR-0018）直後は
+   * currentlyOver が旧位置基準なので、地形パネルだけが重なっていた場合は止めずに
+   * ホバー処理へ進めて、現れたタイルの情報を出す
+   */
+  hoverBlockedByUi(pointer, currentlyOver) {
+    const flipped = this.updateTerrainPanelFlip(pointer.x, pointer.y);
+    if (currentlyOver.length === 0) return false;
+    const overTerrainOnly = currentlyOver.every(obj => obj === this.terrainPanel.hitBg);
+    return !(flipped && overTerrainOnly);
+  }
+
+  /**
+   * 対象タイルの中心がパネルの下に隠れる位置なら、タイル基準でも反対側へ逃がす
+   * （クリック・キャンセル時）。右下へ戻す判定はポインタ位置側（updateTerrainPanelFlip）に
+   * 任せる。タイル中心とポインタ位置は最大で半タイルずれるため、ここでも戻す判定をすると
+   * ヒステリシス帯でポインタ側と競合してチラつく
+   */
+  updateTerrainPanelFlipForTile(tx, ty) {
+    const cam = this.cameras.main;
+    const sx = (tx * TILE_SIZE + TILE_SIZE / 2 - cam.worldView.x) * cam.zoom;
+    const sy = (ty * TILE_SIZE + TILE_SIZE / 2 - cam.worldView.y) * cam.zoom;
+    const top = SCREEN_HEIGHT - TERRAIN_PANEL_HEIGHT - INFO_PANEL_MARGIN;
+    if (sy < top - TERRAIN_FLIP_ENTER) return;
+    const rightEdge = SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN - TERRAIN_FLIP_ENTER;
+    const leftEdge = INFO_PANEL_MARGIN + INFO_WINDOW_WIDTH + TERRAIN_FLIP_ENTER;
+    if (this.terrainPanelSide === 'right' && sx >= rightEdge) this.setTerrainPanelSide('left');
+    else if (this.terrainPanelSide === 'left' && sx <= leftEdge) this.setTerrainPanelSide('right');
   }
 
   /** キャラクターパネル。従来のユニット情報ウィンドウの項目（顔グラ・名前・クラス・Lv・HP・能力値・武器・台詞・3すくみ）を維持 */
@@ -1041,13 +1116,12 @@ class SRPGScene extends Phaser.Scene {
     return parts.join('  /  ');
   }
 
-  /** 移動コストの表示（2×2）。99 以上は侵入不可として × */
+  /** 移動コストの表示（最下部に小さく1行、ADR-0018）。99 以上は侵入不可として × */
   formatTerrainCost(t) {
-    const cells = Object.entries(MOVE_TYPE_NAMES).map(([type, label]) => {
+    return Object.entries(MOVE_TYPE_NAMES).map(([type, label]) => {
       const cost = t.cost[type] ?? 99;
-      return `${label} ${cost >= 99 ? '×' : cost}`.padEnd(7, '　');
-    });
-    return [cells.slice(0, 2).join(''), cells.slice(2).join('')].join('\n');
+      return `${label} ${cost >= 99 ? '×' : cost}`;
+    }).join('  ');
   }
 
   renderTerrainPanel(tx, ty) {
@@ -1093,6 +1167,7 @@ class SRPGScene extends Phaser.Scene {
     if (u) {
       this.renderUnitPanel(u);
     } else {
+      this.updateTerrainPanelFlipForTile(tx, ty);
       this.renderTerrainPanel(tx, ty);
     }
     this.setInfoMode(u ? 'unit' : 'terrain');
@@ -1419,7 +1494,7 @@ class SRPGScene extends Phaser.Scene {
           return;
         }
       }
-      if (currentlyOver.length > 0) return;
+      if (this.hoverBlockedByUi(pointer, currentlyOver)) return;
       const world = this.pointerWorld(pointer);
       const tx = Math.floor(world.x / TILE_SIZE);
       const ty = Math.floor(world.y / TILE_SIZE);
@@ -1455,6 +1530,10 @@ class SRPGScene extends Phaser.Scene {
         return;
       }
 
+      // 地形パネル自体をタップしたら反対側へフリップして、下のマスを見せる（タッチ用、ADR-0018）
+      if (this.terrainPanel.visible && currentlyOver.includes(this.terrainPanel.hitBg)) {
+        this.setTerrainPanelSide(this.terrainPanelSide === 'right' ? 'left' : 'right');
+      }
       // UI上の押下はマップ操作の起点にしない
       this.mapPressed = currentlyOver.length === 0;
       this.dragging = false;

@@ -1,5 +1,6 @@
 // 使い方: node tools/verify-info-panel.js <プロジェクトルート>   （/tmp/uimenu-pw に playwright-core と phaser@3.80.1 が必要）
-// 常設情報パネル（ADR-0011、配置は ADR-0016: 地形=右下・半透明／人物=右側中央）の検証。SRPGScene（第3章）を直接起動して確認する
+// 常設情報パネル（ADR-0011、配置は ADR-0016: 地形=右下・半透明／人物=右側中央、
+// ADR-0018: 地形パネル圧縮・補正値優先・カーソル接近で左下へフリップ）の検証。SRPGScene（第3章）を直接起動して確認する
 const { chromium } = require('/tmp/uimenu-pw/node_modules/playwright-core');
 const fs = require('fs'), http = require('http'), path = require('path');
 const ROOT = path.resolve(process.argv[2] || '.'), OUT = path.join(ROOT, 'verify-info-panel');
@@ -33,7 +34,7 @@ const check = (n, ok, extra = '') => { if (!ok) fails.push(n); console.log(`${ok
   // 画面（内部座標）上の位置 → ページ座標へ
   const move = async (x, y) => { await page.mouse.move(box.x + x * k, box.y + y * k); await page.waitForTimeout(150); };
   const click = async (x, y, o = {}) => { await page.mouse.click(box.x + x * k, box.y + y * k, o); await page.waitForTimeout(300); };
-  const P = () => SC(() => { const s = window.__game.scene.getScene('SRPGScene'); return { mode: s.infoMode, state: s.state, title: s.terrainTitle.text, stats: s.terrainStats.text, cost: s.terrainCost.text, desc: s.terrainDesc.text, head: s.unitHeader.text, sub: s.unitSubHeader.text, stat: s.unitStatsText.text, weapon: s.unitWeaponBox.text, foot: s.unitTerrainText.text, tVis: s.terrainPanel.visible, uVis: s.unitPanel.visible, sel: s.selectedUnit && s.selectedUnit.id, sx: s.cameras.main.scrollX, sy: s.cameras.main.scrollY, mx: s.menuBtn.bg.getBounds().centerX, my: s.menuBtn.bg.getBounds().centerY, tp: { x: s.terrainPanel.x, y: s.terrainPanel.y, w: s.terrainPanel.hitBg.width, h: s.terrainPanel.hitBg.height, alpha: s.terrainPanel.hitBg.fillAlpha, textAlpha: s.terrainTitle.alpha }, up: { x: s.unitPanel.x, y: s.unitPanel.y, w: s.unitPanel.hitBg.width, h: s.unitPanel.hitBg.height, alpha: s.unitPanel.hitBg.fillAlpha } }; });
+  const P = () => SC(() => { const s = window.__game.scene.getScene('SRPGScene'); return { mode: s.infoMode, state: s.state, title: s.terrainTitle.text, stats: s.terrainStats.text, cost: s.terrainCost.text, desc: s.terrainDesc.text, head: s.unitHeader.text, sub: s.unitSubHeader.text, stat: s.unitStatsText.text, weapon: s.unitWeaponBox.text, foot: s.unitTerrainText.text, tVis: s.terrainPanel.visible, uVis: s.unitPanel.visible, sel: s.selectedUnit && s.selectedUnit.id, sx: s.cameras.main.scrollX, sy: s.cameras.main.scrollY, mx: s.menuBtn.bg.getBounds().centerX, my: s.menuBtn.bg.getBounds().centerY, tp: { x: s.terrainPanel.x, y: s.terrainPanel.y, w: s.terrainPanel.hitBg.width, h: s.terrainPanel.hitBg.height, alpha: s.terrainPanel.hitBg.fillAlpha, textAlpha: s.terrainTitle.alpha, side: s.terrainPanelSide, titleY: s.terrainTitle.y, statsY: s.terrainStats.y, descY: s.terrainDesc.y, costY: s.terrainCost.y, titleSize: parseInt(s.terrainTitle.style.fontSize), statsSize: parseInt(s.terrainStats.style.fontSize), costSize: parseInt(s.terrainCost.style.fontSize) }, up: { x: s.unitPanel.x, y: s.unitPanel.y, w: s.unitPanel.hitBg.width, h: s.unitPanel.hitBg.height, alpha: s.unitPanel.hitBg.fillAlpha } }; });
   // タイル中心の画面座標（内部座標）。ワールド→UIカメラ座標
   const tilePos = (tx, ty) => page.evaluate(([tx, ty]) => { const s = window.__game.scene.getScene('SRPGScene'); const c = s.cameras.main; return { x: (tx * 64 + 32 - c.worldView.x) * c.zoom, y: (ty * 64 + 32 - c.worldView.y) * c.zoom }; }, [tx, ty]);
   const scrollTo = (tx, ty) => page.evaluate(([tx, ty]) => { const s = window.__game.scene.getScene('SRPGScene'); s.scrollToTile(tx, ty); }, [tx, ty]);
@@ -48,6 +49,29 @@ const check = (n, ok, extra = '') => { if (!ok) fails.push(n); console.log(`${ok
   check('unit panel at right-center, opaque',
     p.up.x + p.up.w === 768 - 8 && p.up.y + p.up.h / 2 === 576 / 2 && p.up.alpha > 0.9,
     JSON.stringify(p.up));
+  // ADR-0018: 高さ圧縮（214→148）と情報優先度（地形名・補正値を上部に大きく、移動コストは最下部に小さく）
+  check('terrain panel compact height', p.tp.h <= 160, JSON.stringify(p.tp));
+  check('terrain panel priority: title/stats large on top, cost small at bottom',
+    p.tp.titleY < p.tp.statsY && p.tp.statsY < p.tp.descY && p.tp.descY < p.tp.costY
+    && p.tp.statsSize >= 18 && p.tp.titleSize >= 18 && p.tp.costSize <= 11 && p.tp.costY > p.tp.h - 40,
+    JSON.stringify(p.tp));
+  // ADR-0018: フリップ。右下へカーソル→左下、境界帯では保持（ヒステリシス）、中央・上へ離れたら右下へ戻る
+  await move(620, 500); p = await P();
+  check('flip: cursor bottom-right -> panel bottom-left', p.tp.side === 'left' && p.tp.x === 8, JSON.stringify(p.tp));
+  await shot('08-terrain-flipped.png');
+  await move(450, 500); p = await P();
+  check('flip hysteresis: boundary band keeps left', p.tp.side === 'left', JSON.stringify(p.tp));
+  await move(400, 500); p = await P();
+  check('flip: cursor to bottom-center -> back to bottom-right', p.tp.side === 'right' && p.tp.x + p.tp.w === 768 - 8, JSON.stringify(p.tp));
+  await move(450, 500); p = await P();
+  check('flip hysteresis: boundary band keeps right', p.tp.side === 'right', JSON.stringify(p.tp));
+  await move(620, 500); p = await P();
+  const flippedAgain = p.tp.side === 'left';
+  await move(620, 300); p = await P();
+  check('flip: cursor leaves bottom -> back to bottom-right', flippedAgain && p.tp.side === 'right', JSON.stringify(p.tp));
+  await move(620, 500); await move(100, 500); p = await P();
+  check('flip: cursor bottom-left while flipped -> back to bottom-right', p.tp.side === 'right', JSON.stringify(p.tp));
+  await move(400, 300);
   // 地形タイル（ユニットのいない各地形）を探して全て検証
   const data = await SC(() => ({ terrain: TERRAIN, names: MOVE_TYPE_NAMES }));
   const tiles = await SC(() => { const s = window.__game.scene.getScene('SRPGScene'); const out = []; for (let y = 0; y < MAP_ROWS; y++) for (let x = 0; x < MAP_COLS; x++) if (!s.getUnitAt(x, y)) out.push({ x, y, id: STAGE_MAP[y][x] }); return out; });
@@ -141,9 +165,15 @@ const check = (n, ok, extra = '') => { if (!ok) fails.push(n); console.log(`${ok
   await move(60, 70); // 左上 HUD（☰ ボタン付近）
   const keepAfter = await P();
   check('cursor over HUD: previous display retained', keepAfter.mode === keepBefore.mode && keepAfter.title === keepBefore.title);
-  // パネル自体の上へ
+  // パネル自体の上へ（ADR-0018: フリップして下のタイルが見え、そのタイルの地形情報になる）
+  await move(400, 300); // まず定位置（右下）へ戻す
   await move(620, 460); // 右下の地形パネルの上
-  const onPanel = await P(); check('cursor over panel itself: retained', onPanel.title === keepBefore.title && onPanel.mode === 'terrain');
+  const onPanel = await P();
+  check('cursor over panel itself: flips to bottom-left, terrain mode kept',
+    onPanel.tp.side === 'left' && onPanel.tp.x === 8 && onPanel.mode === 'terrain', JSON.stringify(onPanel.tp));
+  await move(400, 300); // 定位置へ戻す
+  const backHome = await P();
+  check('cursor leaves bottom: panel back at bottom-right', backHome.tp.side === 'right', JSON.stringify(backHome.tp));
   // ☰ メニュー開閉と競合しない
   const m = await P(); await click(m.mx, m.my);
   const mo = await SC(() => window.__game.scene.getScene('SRPGScene').menuMode);
