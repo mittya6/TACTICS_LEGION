@@ -7,7 +7,9 @@ const INFO_PANEL_MARGIN = 8;    // 常設情報パネルの画面端からの余
 const TERRAIN_PANEL_HEIGHT = 148; // 地形パネルの高さ（ADR-0018 で 214 から圧縮）。下端から INFO_PANEL_MARGIN
 const TERRAIN_FLIP_ENTER = 16;    // フリップ判定: パネル矩形をこの分だけ広げた範囲にカーソルが入ったら反対側へ（ADR-0018）
 const TERRAIN_FLIP_EXIT = 40;     // フリップ判定: パネル上端からこの分だけ上へ離れたら右下へ戻る（ヒステリシス）
-const UNIT_PANEL_HEIGHT = 406;    // 人物パネルの高さ。右側の縦中央に置く
+const UNIT_PANEL_HEIGHT = 406;    // 人物パネルの高さ。右側の縦中央が定位置。表示中キャラが右側にいるときは左側へフリップ（ADR-0021）
+const UNIT_FLIP_ENTER = 16;       // フリップ判定: パネル矩形をこの分だけ広げた範囲に表示中キャラが入ったら反対側へ（ADR-0021）
+const UNIT_FLIP_EXIT = 24;        // フリップ判定: 入る境界よりこの分だけ中央寄りへ戻ったら定位置の右へ（ヒステリシス）
 const TERRAIN_PANEL_ALPHA = 0.52; // 地形パネルの地の不透明度。後ろのマップが見えるよう半透明にする（文字は不透明のまま）
 let MOVE_TYPE_NAMES = {};       // 移動タイプの表示名（data/maps.json の moveTypeNames）
 const HUD_BADGE_WIDTH = 250;    // 左上のフェイズバッジとメニューの幅（ADR-0009）
@@ -927,7 +929,8 @@ class SRPGScene extends Phaser.Scene {
    * 常設情報パネル（ADR-0011、配置は ADR-0016）。内容は2モードで切り替わる:
    *  - 'terrain': カーソル下のタイルの地形情報（キャラがいない／選択中でないとき）。右下に半透明で表示し、
    *               カーソルが右下に来たら左下へフリップする（ADR-0018）
-   *  - 'unit'   : キャラクター情報（カーソル下のキャラ、または選択中のキャラ）。右側の縦中央に表示
+   *  - 'unit'   : キャラクター情報（カーソル下のキャラ、または選択中のキャラ）。右側の縦中央が定位置で、
+   *               表示中キャラが右側にいるときは左側の縦中央へフリップしてキャラを隠さない（ADR-0021）
    * 'none' は戦闘予測の表示中だけ隠す（予測ウィンドウに両者の情報があるため）。いずれも羊皮紙＋金縁
    */
   buildInfoWindow() {
@@ -935,6 +938,7 @@ class SRPGScene extends Phaser.Scene {
     const terrainY = SCREEN_HEIGHT - TERRAIN_PANEL_HEIGHT - INFO_PANEL_MARGIN;
     const unitY = (SCREEN_HEIGHT - UNIT_PANEL_HEIGHT) / 2;
     this.terrainPanelSide = 'right'; // 地形パネルの定位置は右下。カーソルが右下に来たら左下へフリップ（ADR-0018）
+    this.unitPanelSide = 'right'; // 人物パネルの定位置は右側中央。表示中キャラが右側に来たら左側へフリップ（ADR-0021）
     this.terrainPanel = this.buildTerrainPanel(x, terrainY);
     this.unitPanel = this.buildUnitPanel(x, unitY);
     this.infoLayer.add([this.terrainPanel, this.unitPanel]);
@@ -997,6 +1001,36 @@ class SRPGScene extends Phaser.Scene {
       ? INFO_PANEL_MARGIN
       : SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN);
     return true;
+  }
+
+  /** 人物パネルを指定側（'right' 定位置／'left' フリップ先）の縦中央へ移す */
+  setUnitPanelSide(side) {
+    if (this.unitPanelSide === side) return false;
+    this.unitPanelSide = side;
+    this.unitPanel.setX(side === 'left'
+      ? INFO_PANEL_MARGIN
+      : SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN);
+    return true;
+  }
+
+  /**
+   * 表示中キャラクターの画面位置で人物パネルのフリップを判定する（ADR-0021）。
+   * キャラが右側（パネル矩形＋UNIT_FLIP_ENTER の範囲）に入ったら左側へ逃がし、
+   * 中央寄り（入る境界より UNIT_FLIP_EXIT 分内側）へ戻ったら定位置の右側へ戻す。
+   * 入る境界と戻る境界をずらしてあるので、境界付近で左右にチラつかない。
+   * 判定はカーソルではなく表示中キャラ自身の位置（移動アニメーション中はコンテナ位置）で行い、
+   * カメラ移動・ズームでも毎フレーム追随する（update から呼ぶ）
+   */
+  updateUnitPanelFlip() {
+    if (this.infoMode !== 'unit' || !this.infoUnit) return false;
+    const u = this.infoUnit;
+    const wx = u.container ? u.container.x : u.x * TILE_SIZE + TILE_SIZE / 2;
+    const cam = this.cameras.main;
+    const sx = (wx - cam.worldView.x) * cam.zoom;
+    const rightEdge = SCREEN_WIDTH - INFO_WINDOW_WIDTH - INFO_PANEL_MARGIN - UNIT_FLIP_ENTER;
+    if (this.unitPanelSide === 'right' && sx >= rightEdge) return this.setUnitPanelSide('left');
+    if (this.unitPanelSide === 'left' && sx < rightEdge - UNIT_FLIP_EXIT) return this.setUnitPanelSide('right');
+    return false;
   }
 
   /**
@@ -1171,6 +1205,7 @@ class SRPGScene extends Phaser.Scene {
       this.renderTerrainPanel(tx, ty);
     }
     this.setInfoMode(u ? 'unit' : 'terrain');
+    this.updateUnitPanelFlip();
   }
 
   // ==========================================================================
@@ -1681,6 +1716,7 @@ class SRPGScene extends Phaser.Scene {
 
   /** WASD / 矢印キーによるカメラスクロール（フレームレート非依存） */
   update(time, delta) {
+    this.updateUnitPanelFlip(); // カメラ移動・ズーム・ユニット移動で表示中キャラが右側へ来たら人物パネルを逃がす（ADR-0021）
     this.pulseReachTiles(time);
     const k = this.cameraKeys;
     if (!k) return;

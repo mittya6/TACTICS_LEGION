@@ -1,6 +1,7 @@
 // 使い方: node tools/verify-info-panel.js <プロジェクトルート>   （/tmp/uimenu-pw に playwright-core と phaser@3.80.1 が必要）
 // 常設情報パネル（ADR-0011、配置は ADR-0016: 地形=右下・半透明／人物=右側中央、
-// ADR-0018: 地形パネル圧縮・補正値優先・カーソル接近で左下へフリップ）の検証。SRPGScene（第3章）を直接起動して確認する
+// ADR-0018: 地形パネル圧縮・補正値優先・カーソル接近で左下へフリップ、
+// ADR-0021: 人物パネルは表示中キャラが右側にいるとき左側へフリップ）の検証。SRPGScene（第3章）を直接起動して確認する
 const { chromium } = require('/tmp/uimenu-pw/node_modules/playwright-core');
 const fs = require('fs'), http = require('http'), path = require('path');
 const ROOT = path.resolve(process.argv[2] || '.'), OUT = path.join(ROOT, 'verify-info-panel');
@@ -34,7 +35,7 @@ const check = (n, ok, extra = '') => { if (!ok) fails.push(n); console.log(`${ok
   // 画面（内部座標）上の位置 → ページ座標へ
   const move = async (x, y) => { await page.mouse.move(box.x + x * k, box.y + y * k); await page.waitForTimeout(150); };
   const click = async (x, y, o = {}) => { await page.mouse.click(box.x + x * k, box.y + y * k, o); await page.waitForTimeout(300); };
-  const P = () => SC(() => { const s = window.__game.scene.getScene('SRPGScene'); return { mode: s.infoMode, state: s.state, title: s.terrainTitle.text, stats: s.terrainStats.text, cost: s.terrainCost.text, desc: s.terrainDesc.text, head: s.unitHeader.text, sub: s.unitSubHeader.text, stat: s.unitStatsText.text, weapon: s.unitWeaponBox.text, foot: s.unitTerrainText.text, tVis: s.terrainPanel.visible, uVis: s.unitPanel.visible, sel: s.selectedUnit && s.selectedUnit.id, sx: s.cameras.main.scrollX, sy: s.cameras.main.scrollY, mx: s.menuBtn.bg.getBounds().centerX, my: s.menuBtn.bg.getBounds().centerY, tp: { x: s.terrainPanel.x, y: s.terrainPanel.y, w: s.terrainPanel.hitBg.width, h: s.terrainPanel.hitBg.height, alpha: s.terrainPanel.hitBg.fillAlpha, textAlpha: s.terrainTitle.alpha, side: s.terrainPanelSide, titleY: s.terrainTitle.y, statsY: s.terrainStats.y, descY: s.terrainDesc.y, costY: s.terrainCost.y, titleSize: parseInt(s.terrainTitle.style.fontSize), statsSize: parseInt(s.terrainStats.style.fontSize), costSize: parseInt(s.terrainCost.style.fontSize) }, up: { x: s.unitPanel.x, y: s.unitPanel.y, w: s.unitPanel.hitBg.width, h: s.unitPanel.hitBg.height, alpha: s.unitPanel.hitBg.fillAlpha } }; });
+  const P = () => SC(() => { const s = window.__game.scene.getScene('SRPGScene'); return { mode: s.infoMode, state: s.state, title: s.terrainTitle.text, stats: s.terrainStats.text, cost: s.terrainCost.text, desc: s.terrainDesc.text, head: s.unitHeader.text, sub: s.unitSubHeader.text, stat: s.unitStatsText.text, weapon: s.unitWeaponBox.text, foot: s.unitTerrainText.text, tVis: s.terrainPanel.visible, uVis: s.unitPanel.visible, sel: s.selectedUnit && s.selectedUnit.id, sx: s.cameras.main.scrollX, sy: s.cameras.main.scrollY, mx: s.menuBtn.bg.getBounds().centerX, my: s.menuBtn.bg.getBounds().centerY, tp: { x: s.terrainPanel.x, y: s.terrainPanel.y, w: s.terrainPanel.hitBg.width, h: s.terrainPanel.hitBg.height, alpha: s.terrainPanel.hitBg.fillAlpha, textAlpha: s.terrainTitle.alpha, side: s.terrainPanelSide, titleY: s.terrainTitle.y, statsY: s.terrainStats.y, descY: s.terrainDesc.y, costY: s.terrainCost.y, titleSize: parseInt(s.terrainTitle.style.fontSize), statsSize: parseInt(s.terrainStats.style.fontSize), costSize: parseInt(s.terrainCost.style.fontSize) }, up: { x: s.unitPanel.x, y: s.unitPanel.y, w: s.unitPanel.hitBg.width, h: s.unitPanel.hitBg.height, alpha: s.unitPanel.hitBg.fillAlpha, side: s.unitPanelSide } }; });
   // タイル中心の画面座標（内部座標）。ワールド→UIカメラ座標
   const tilePos = (tx, ty) => page.evaluate(([tx, ty]) => { const s = window.__game.scene.getScene('SRPGScene'); const c = s.cameras.main; return { x: (tx * 64 + 32 - c.worldView.x) * c.zoom, y: (ty * 64 + 32 - c.worldView.y) * c.zoom }; }, [tx, ty]);
   const scrollTo = (tx, ty) => page.evaluate(([tx, ty]) => { const s = window.__game.scene.getScene('SRPGScene'); s.scrollToTile(tx, ty); }, [tx, ty]);
@@ -184,6 +185,35 @@ const check = (n, ok, extra = '') => { if (!ok) fails.push(n); console.log(`${ok
   // パネル領域のクリックはマップへ通らない／非表示パネルは入力を吸わない
   const hit = await SC(() => { const s = window.__game.scene.getScene('SRPGScene'); return { t: s.terrainPanel.hitBg.input.enabled, u: s.unitPanel.hitBg.input.enabled, tv: s.terrainPanel.visible }; });
   check('only the visible panel has input enabled', hit.t === hit.tv && hit.u === !hit.tv, JSON.stringify(hit));
+  // ADR-0021: 人物パネルのフリップ。表示中キャラが右側にいるときは左側へ、中央へ戻れば右側へ。
+  // アレンを右側のタイルへ移して（後半の戦闘を進めた状態の再現）、ホバー・選択・カメラ移動で確認する
+  const placeAllen = async sx => {
+    await page.evaluate(targetX => {
+      const s = window.__game.scene.getScene('SRPGScene'); const a = s.units.find(u => u.id === 'allen');
+      const cam = s.cameras.main; const off = s.viewOffset();
+      s.setCameraScroll(a.container.x - targetX / cam.zoom - off.x, a.container.y - 288 / cam.zoom - off.y);
+    }, sx);
+    await page.waitForTimeout(250);
+  };
+  await page.evaluate(() => { const s = window.__game.scene.getScene('SRPGScene'); const a = s.units.find(u => u.id === 'allen'); a.x = 12; a.y = 9; a.container.setPosition(12 * 64 + 32, 9 * 64 + 32); });
+  await placeAllen(620);
+  await move(400, 288); await move(620, 288); p = await P();
+  check('unit flip: hovered unit on right -> panel left-center', p.mode === 'unit' && p.up.side === 'left' && p.up.x === 8 && p.up.y + p.up.h / 2 === 576 / 2, JSON.stringify(p.up));
+  await shot('09-unit-flipped.png');
+  await click(620, 288); p = await P();
+  check('unit flip: selected unit on right keeps panel left', p.sel === 'allen' && p.up.side === 'left' && p.up.x === 8, JSON.stringify([p.sel, p.up]));
+  await placeAllen(450); p = await P();
+  check('unit flip hysteresis: boundary band keeps left', p.up.side === 'left', JSON.stringify(p.up));
+  await placeAllen(400); p = await P();
+  check('unit flip: unit back to center -> panel back to right', p.up.side === 'right' && p.up.x + p.up.w === 768 - 8, JSON.stringify(p.up));
+  await placeAllen(450); p = await P();
+  check('unit flip hysteresis: boundary band keeps right', p.up.side === 'right', JSON.stringify(p.up));
+  await placeAllen(620); p = await P();
+  const flippedAgainUnit = p.up.side === 'left';
+  await placeAllen(150); p = await P();
+  check('unit flip: unit on left -> panel right (does not hide unit)', flippedAgainUnit && p.up.side === 'right' && p.up.x + p.up.w === 768 - 8, JSON.stringify(p.up));
+  await click(300, 540, { button: 'right' }); // 選択解除して後段へ
+
   // 戦闘予測との競合
   const fc = await SC(() => { const s = window.__game.scene.getScene('SRPGScene'); const a = s.units.find(u => u.id === 'allen'); const e = s.units.find(u => u.faction === 'enemy' && u.alive); s.selectedUnit = a; s.openBattleForecast(a, e); return { mode: s.infoMode, vis: s.terrainPanel.visible || s.unitPanel.visible }; });
   check('battle forecast hides the panel (no overlap)', fc.mode === 'none' && !fc.vis);
