@@ -1,6 +1,6 @@
 # TACTICS_LEGION
 
-![TACTICS_LEGION 戦闘画面（戦闘マップとユニット、地形情報パネル）](docs/thumbnail.png)
+![TACTICS_LEGION キービジュアル（アレンと仲間たち）](docs/key-visual.png)
 
 Phaser 3 で作った、ブラウザで遊べるシミュレーションRPG（タクティクス）です。
 

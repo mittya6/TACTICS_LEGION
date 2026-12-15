@@ -1,0 +1,12 @@
+Generate one image and save it as PNG to docs/key-visual-candidates/candidate-3.png in the current workspace. Use your image generation tool. Actually create the file.
+
+Image: Wide 16:9 package key visual for an original Japanese fantasy strategy RPG, cover art that makes you want to buy the game. Low-angle heroic composition: four heroes advancing toward the viewer across a stormy twilight battlefield with a distant dark imperial fortress and ominous purple-orange sky, embers drifting, banners, petals/leaves in the wind.
+
+Characters (exactly these four):
+1. Center front Allen: 18yo young lord, medium deep teal-blue hair side sweep, green eyes, navy-and-white noble military outfit gold trim, short white cape billowing, slender rapier pointed forward.
+2. Left Lina: 19yo fire mage, shoulder-length wavy purple hair, violet eyes, deep purple robe magenta lining gold clasp, open red-bound tome, flame swirling around her hand.
+3. Right Lance: 24yo cavalier, short navy hair combed back, gray eyes, steel-and-navy armor, on brown warhorse, iron lance couched.
+4. Sky Celia: 17yo pegasus knight, long ash-teal high ponytail with white wing ornament, sky-blue eyes, white-and-teal rider outfit, slim lance, white pegasus wings spread.
+
+Style: contemporary Japanese fantasy game key visual, ink linework, rich color, cinematic.
+Constraints: NO text/logo/letters/watermark. Correct hands, no extra limbs, no duplicate characters, appealing clear faces.

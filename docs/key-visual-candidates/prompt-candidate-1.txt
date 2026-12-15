@@ -1,0 +1,12 @@
+Generate one image and save it as PNG to docs/key-visual-candidates/candidate-1.png in the current workspace. Use your image generation tool. Do not just describe it; actually create the file.
+
+Image: A stunning wide 16:9 package key visual illustration for an original Japanese fantasy strategy RPG, the kind of cover art that makes you want to buy the game. Dynamic heroic group composition at golden-hour on a grassy battlefield plain before a small frontier village and distant mountains, banners fluttering, dramatic clouds and warm rim light.
+
+Characters (exactly these four heroes, consistent designs):
+1. Center front, protagonist Allen: 18-year-old young lord, slightly oval face, medium-length deep teal-blue hair with a side sweep, determined green eyes, navy-and-white noble military outfit with gold trim and a short white cape, dark trousers, brown boots, slender rapier raised high leading a charge.
+2. Left: Lina, 19-year-old fire mage, heart-shaped face, shoulder-length wavy purple hair, violet eyes, deep purple mage robe with magenta lining and gold clasp, wide belt, holding an open thick red-bound fire spell tome with a swirl of flame magic rising from it.
+3. Right: Lance, 24-year-old cavalier knight, strong jaw, short navy-blue hair combed back, calm gray eyes, polished steel-and-navy cavalry armor over dark blue tunic, on a brown warhorse, long iron lance couched forward.
+4. Upper right in the sky: Celia, 17-year-old pegasus knight, round youthful face, long light ash-teal hair in a high ponytail with a small white wing hair ornament, sky-blue eyes, white-and-teal light rider outfit with short skirt over leggings, knee boots, slim lance, riding a white pegasus with spread wings.
+
+Style: contemporary Japanese fantasy game key visual, confident ink linework, rich but restrained color, painterly sky, cinematic composition, original characters unrelated to any existing franchise.
+Constraints: NO text, NO title logo, NO letters, NO watermark anywhere in the image. Correct hands and fingers, no extra limbs, no duplicated characters, faces clearly visible and appealing.
