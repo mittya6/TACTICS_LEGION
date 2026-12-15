@@ -1,4 +1,4 @@
-// 章別戦闘曲＋会話BGM（ADR-0014、曲はADR-0019で岡素世風に差し替え）の検証スクリプト。
+// 章別戦闘曲＋会話BGM（ADR-0014、曲はADR-0020で岩垂徳行風に差し替え）の検証スクリプト。
 // 実行: node tools/verify-chapter-bgm.js <プロジェクトルート>
 // 前提: /tmp/uimenu-pw に playwright-core と phaser@3.80.1 が入っていること。
 const { chromium } = require('/tmp/uimenu-pw/node_modules/playwright-core');
@@ -15,9 +15,9 @@ const results = [];
 const check = (n, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${n} ${extra}`); };
 // 章 -> 期待する戦闘曲キーとループ長（秒）
 const CHAPTERS = [
-  { stageIndex: 0, key: 'battle', duration: 37.89 },
-  { stageIndex: 1, key: 'battle2', duration: 48.0 },
-  { stageIndex: 2, key: 'battle3', duration: 41.14 }
+  { stageIndex: 0, key: 'battle', duration: 40.0 },
+  { stageIndex: 1, key: 'battle2', duration: 49.66 },
+  { stageIndex: 2, key: 'battle3', duration: 41.74 }
 ];
 (async () => {
   await new Promise(r => server.listen(0, r));
@@ -46,8 +46,8 @@ const CHAPTERS = [
   for (const [name, d] of Object.entries(decoded)) {
     check(`${name}.ogg 200 & decodable`, d.status === 200 && d.duration > 1, JSON.stringify(d));
   }
-  check('enemy duration ~29.09s', Math.abs(decoded.enemy.duration - 29.09) < 0.2, `duration=${decoded.enemy.duration}`);
-  check('dialogue duration ~50.53s', Math.abs(decoded.dialogue.duration - 50.53) < 0.2, `duration=${decoded.dialogue.duration}`);
+  check('enemy duration ~27.43s', Math.abs(decoded.enemy.duration - 27.43) < 0.2, `duration=${decoded.enemy.duration}`);
+  check('dialogue duration ~53.33s', Math.abs(decoded.dialogue.duration - 53.33) < 0.2, `duration=${decoded.dialogue.duration}`);
 
   const startScene = async (key, data) => {
     await page.evaluate(([k, d]) => {
