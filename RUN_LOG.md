@@ -452,3 +452,6 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 既存検証: `tools/verify-ui-menu.js` ALL PASS（絶対パス指定＋NODE_PATH=/tmp/uimenu-pw/node_modules。検証環境は消えていたため playwright-core＋phaser@3.80.1 を再インストール）。
 - スクリーンショット: `verify-info-panel/01-terrain.png`（右下・圧縮後。森の補正値が大きく、コストは最下部1行）、`08-terrain-flipped.png`（左下へフリップし、右下のカーソルタイルが見える）を目視確認。
 - 未確認: 実機（スマホ）でのタップフリップの感触。フリップ時に左下の操作ヒント文と一時的に重なる（パネルが戻れば解消）。
+
+## 追記（2026-12-15）: READMEにサムネイル画像
+- 安田の依頼で、READMEのタイトル直下に戦闘画面のサムネイル `docs/thumbnail.png`（768×576）を貼った。元画像は最新の地形パネル検証スクリーンショット `verify-info-panel/01-terrain.png` をゲームキャンバス部分だけに切り抜いたもの（戦闘マップ・敵ユニット・地形パネルが見える画面）。READMEの他の内容は無変更。
