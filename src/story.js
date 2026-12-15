@@ -144,7 +144,7 @@ class StoryScene extends Phaser.Scene {
   preload() {
     loadOptionalImage(this, `chapter${this.stageIndex + 1}`, `img/art/chapter${this.stageIndex + 1}.png`);
     loadPortraits(this);
-    // 会話BGM「月夜の会話」（ADR-0014。無くても cache.exists チェックで止まらない）
+    // 会話BGM「昼下がりの会話」（ADR-0014 / 曲はADR-0019。無くても cache.exists チェックで止まらない）
     this.load.audio('dialogue', 'audio/dialogue.ogg');
   }
 

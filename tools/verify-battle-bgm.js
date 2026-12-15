@@ -1,4 +1,4 @@
-// 戦闘BGM差し替え（ADR-0013）の検証スクリプト。
+// 戦闘BGM差し替え（ADR-0013、曲はADR-0019で岡素世風に差し替え）の検証スクリプト。
 // 実行: node tools/verify-battle-bgm.js <プロジェクトルート>
 // 前提: /tmp/uimenu-pw に playwright-core と phaser@3.80.1 が入っていること。
 const { chromium } = require('/tmp/uimenu-pw/node_modules/playwright-core');
@@ -41,7 +41,7 @@ const check = (n, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PA
     };
   });
   check('battle.ogg 200', audioStatus['battle.ogg'] === 200, JSON.stringify(audioStatus));
-  check('battle decoded duration ~40.0s', info.duration !== null && Math.abs(info.duration - 40) < 0.2, `duration=${info.duration}`);
+  check('battle decoded duration ~37.89s', info.duration !== null && Math.abs(info.duration - 37.89) < 0.2, `duration=${info.duration}`);
   check('battleMusic exists & loop', info.hasBattle && info.loop, JSON.stringify(info));
   check('battleMusic playing', info.playing);
   check('registered in AUDIO_SETTINGS', info.registered);

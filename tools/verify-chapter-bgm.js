@@ -1,4 +1,4 @@
-// 章別戦闘曲＋会話BGM（ADR-0014）の検証スクリプト。
+// 章別戦闘曲＋会話BGM（ADR-0014、曲はADR-0019で岡素世風に差し替え）の検証スクリプト。
 // 実行: node tools/verify-chapter-bgm.js <プロジェクトルート>
 // 前提: /tmp/uimenu-pw に playwright-core と phaser@3.80.1 が入っていること。
 const { chromium } = require('/tmp/uimenu-pw/node_modules/playwright-core');
@@ -15,9 +15,9 @@ const results = [];
 const check = (n, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${n} ${extra}`); };
 // 章 -> 期待する戦闘曲キーとループ長（秒）
 const CHAPTERS = [
-  { stageIndex: 0, key: 'battle', duration: 40.0 },
-  { stageIndex: 1, key: 'battle2', duration: 51.43 },
-  { stageIndex: 2, key: 'battle3', duration: 43.64 }
+  { stageIndex: 0, key: 'battle', duration: 37.89 },
+  { stageIndex: 1, key: 'battle2', duration: 48.0 },
+  { stageIndex: 2, key: 'battle3', duration: 41.14 }
 ];
 (async () => {
   await new Promise(r => server.listen(0, r));
@@ -46,8 +46,8 @@ const CHAPTERS = [
   for (const [name, d] of Object.entries(decoded)) {
     check(`${name}.ogg 200 & decodable`, d.status === 200 && d.duration > 1, JSON.stringify(d));
   }
-  check('enemy duration ~30.48s', Math.abs(decoded.enemy.duration - 30.48) < 0.2, `duration=${decoded.enemy.duration}`);
-  check('dialogue duration ~56.47s', Math.abs(decoded.dialogue.duration - 56.47) < 0.2, `duration=${decoded.dialogue.duration}`);
+  check('enemy duration ~29.09s', Math.abs(decoded.enemy.duration - 29.09) < 0.2, `duration=${decoded.enemy.duration}`);
+  check('dialogue duration ~50.53s', Math.abs(decoded.dialogue.duration - 50.53) < 0.2, `duration=${decoded.dialogue.duration}`);
 
   const startScene = async (key, data) => {
     await page.evaluate(([k, d]) => {
@@ -92,7 +92,7 @@ const CHAPTERS = [
   const restored = (await musicInfo('SRPGScene')).volume;
   check('BGM volume setting applies to battle3', Math.abs(lowered - 0.3) < 0.01 && Math.abs(restored - 1) < 0.01, `lowered=${lowered} restored=${restored}`);
 
-  // 会話シーン（章前・章後）で月夜の会話
+  // 会話シーン（章前・章後）で会話BGM
   for (const part of ['pre', 'post']) {
     await startScene('StoryScene', { stageIndex: 1, part });
     const info = await musicInfo('StoryScene');
@@ -131,7 +131,7 @@ const CHAPTERS = [
   check('dialogue playing after transition', dialogueInfo.key === 'dialogue' && dialogueInfo.playing, JSON.stringify(dialogueInfo));
 
 
-  // 敵フェーズBGM（ADR-0017）: フェーズ切替で曲が変わり、pauseで再生位置を保持する
+  // 敵フェーズBGM（ADR-0017、曲はADR-0019）: フェーズ切替で曲が変わり、pauseで再生位置を保持する
   await startScene('SRPGScene', { stageIndex: 0 });
   await page.waitForTimeout(1500);
   const beforeSeek = await page.evaluate(() => window.__game.scene.getScene('SRPGScene').battleMusic.seek);
