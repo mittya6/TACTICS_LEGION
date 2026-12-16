@@ -116,6 +116,7 @@ module.exports = [
         computeOneSideStats: 'readonly',
         calculateCombatForecast: 'readonly',
         setStage: 'readonly',
+        bondPairKey: 'readonly',
         // src/story.js で定義
         TitleScene: 'readonly',
         StoryScene: 'readonly',

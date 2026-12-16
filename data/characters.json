@@ -69,6 +69,10 @@
       "mov": 5,
       "weapon": "rapier",
       "potions": 2,
+      "traits": [
+        { "id": "adversity", "name": "逆境に強い", "desc": "HP半分以下で命中・回避+10", "hit": 10, "avo": 10 },
+        { "id": "protector", "name": "人を放っておけない", "desc": "味方隣接時 自分回避-5 味方回避+10", "selfAvo": -5, "allyAvo": 10 }
+      ],
       "quote": "「みんな、行くぞ！ガルド将軍を討ち、王城の門を奪還するんだ！」"
     },
     {
@@ -93,6 +97,10 @@
       "mov": 6,
       "weapon": "iron_lance",
       "potions": 2,
+      "traits": [
+        { "id": "festival", "name": "お祭り男", "desc": "倒した次のターン 攻撃+2 命中+10", "atk": 2, "hit": 10 },
+        { "id": "straight", "name": "一直線", "desc": "移動せず攻撃すると命中-10", "hit": -10 }
+      ],
       "quote": "「我が槍と愛馬で前線を切り開きます。剣士は私にお任せを！」"
     },
     {
@@ -117,6 +125,10 @@
       "mov": 6,
       "weapon": "slim_lance",
       "potions": 2,
+      "traits": [
+        { "id": "high_eye", "name": "高所の目", "desc": "森・山の上から攻撃で命中+10", "hit": 10, "terrains": [1, 2] },
+        { "id": "bow_fear", "name": "弓が怖い", "desc": "弓兵が2マス以内で回避-10", "avo": -10, "range": 2 }
+      ],
       "quote": "「川も山も飛び越えられます！…でも弓兵には気をつけないと」"
     },
     {
@@ -141,6 +153,10 @@
       "mov": 5,
       "weapon": "fire",
       "potions": 2,
+      "traits": [
+        { "id": "moodmaker", "name": "ムードメーカー", "desc": "周囲2マスの味方の命中+5", "hit": 5, "range": 2 },
+        { "id": "coward", "name": "臆病", "desc": "敵と隣接していると命中-15", "hit": -15 }
+      ],
       "quote": "「堅い鎧を着た敵には、私の炎魔法（ファイアー）が効くわよ！」"
     },
     {
@@ -213,6 +229,9 @@
       "mov": 5,
       "weapon": "iron_axe",
       "potions": 0,
+      "traits": [
+        { "id": "greed", "name": "金に弱い", "desc": "砦・城門の味方を優先して狙う", "terrains": [3, 6], "aiBonus": 60 }
+      ],
       "quote": "「森に誘い込んで叩き潰してやるぜ！」"
     },
     {
@@ -286,6 +305,9 @@
       "mov": 0,
       "weapon": "hand_axe",
       "potions": 0,
+      "traits": [
+        { "id": "intimidation", "name": "威圧感", "desc": "周囲2マスの相手は命中-10", "hit": -10, "range": 2 }
+      ],
       "quote": "「小童どもめ！このガルドが守る城門、一歩たりとも通さんぞ！」"
     }
   ]

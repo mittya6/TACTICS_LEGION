@@ -79,12 +79,16 @@ class SRPGScene extends Phaser.Scene {
     // Game State
     this.turn = 1;
     this.phase = 'player'; // 'player' | 'enemy'
-    this.state = 'IDLE';   // 'IDLE' | 'UNIT_SELECTED' | 'ACTION_MENU' | 'SELECT_TARGET' | 'BATTLE_FORECAST' | 'ANIMATING' | 'ENEMY_PHASE' | 'GAME_OVER'
+    this.state = 'IDLE';   // 'PLAN' | 'IDLE' | 'UNIT_SELECTED' | 'ACTION_MENU' | 'SELECT_TARGET' | 'BATTLE_FORECAST' | 'BOND_TALK' | 'ANIMATING' | 'ENEMY_PHASE' | 'GAME_OVER'
     this.showDangerZone = false;
     this.inspectedEnemy = null;
     this.selectedUnit = null;
     this.originalPos = null;
     this.bossQuoteShown = false;
+    this.plan = null;     // 作戦会議で選んだ作戦（data/maps.json の plans。ADR-0022）
+    this.decoy = null;    // 囮作戦 { unitId, untilTurn }
+    this.bondTalk = null; // 支援会話の進行状態
+    if (!CAMPAIGN.bonds) CAMPAIGN.bonds = {};
     this.reachRects = []; // 移動範囲(青)のタイル。update で波打たせる
     this.infoUnit = null; // 情報ウィンドウに表示中のユニット
 
@@ -147,10 +151,8 @@ class SRPGScene extends Phaser.Scene {
       this.updateInfoPanel(allen.x, allen.y);
     }
 
-    // Play Opening Banner
-    this.showPhaseBanner('PLAYER PHASE', `TURN ${this.turn} - ${CURRENT_STAGE.objective.text}`, 0x1d4ed8, () => {
-      this.state = 'IDLE';
-    });
+    // 章開始の作戦会議（ADR-0022）。選択後に PLAYER PHASE バナーを出す
+    this.openPlanMeeting();
   }
 
   // ==========================================================================
@@ -473,6 +475,8 @@ class SRPGScene extends Phaser.Scene {
       const unit = JSON.parse(JSON.stringify(data));
       unit.acted = false;
       unit.alive = true;
+      unit.movedThisAction = false; // 「一直線」の判定用（移動アニメーション開始時に記録）
+      unit.festivalTurn = 0;        // 「お祭り男」が発動するターン（撃破時に現在ターン+1）
 
       const container = this.add.container(
         unit.x * TILE_SIZE + TILE_SIZE / 2,
@@ -582,6 +586,230 @@ class SRPGScene extends Phaser.Scene {
 
   getUnitAt(x, y) {
     return this.units.find(u => u.alive && u.x === x && u.y === y) || null;
+  }
+
+  // ==========================================================================
+  // 2b. 作戦会議・絆・戦闘計算の文脈（ADR-0022）
+  // ==========================================================================
+  /** 戦闘計算（src/data.js）へ渡す文脈。特性・作戦・絆の判定材料をまとめる */
+  combatContext(moved) {
+    return {
+      units: this.units,
+      turn: this.turn,
+      moved: moved || {},
+      plan: this.plan,
+      bondsViewed: this.viewedBonds(),
+      bondBonus: STORY.bondBonus
+    };
+  }
+
+  viewedBonds() {
+    const out = {};
+    Object.entries(CAMPAIGN.bonds || {}).forEach(([key, entry]) => {
+      if (entry.viewed) out[key] = true;
+    });
+    return out;
+  }
+
+  /** 章開始の作戦会議。3択から1つ選ぶ。ESC／右クリックはデフォルト（いつも通り）で進む */
+  openPlanMeeting() {
+    const plans = CURRENT_STAGE.plans || [];
+    this.planOptions = plans;
+    if (plans.length === 0) {
+      this.startChapterBanner();
+      return;
+    }
+    this.state = 'PLAN';
+    this.setInfoMode('none');
+    const w = 560;
+    const h = 126 + plans.length * 74;
+    const cx = Math.floor((SCREEN_WIDTH - w) / 2);
+    const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
+    const overlay = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.45)
+      .setOrigin(0, 0).setScrollFactor(0).setInteractive();
+    this.modalLayer.add([overlay, ...createPanel(this, cx, cy, w, h, { alpha: 0.98 })]);
+    const title = this.add.text(cx + w / 2, cy + 16, '⚔️ 作 戦 会 議', {
+      fontFamily: UI.serif, fontSize: '22px', fontStyle: 'bold', color: UI.crimson
+    }).setOrigin(0.5, 0);
+    const sub = this.add.text(cx + w / 2, cy + 50, CURRENT_STAGE.objective.text, {
+      fontFamily: UI.serif, fontSize: '14px', fontStyle: 'bold', color: UI.inkSoft
+    }).setOrigin(0.5, 0);
+    this.modalLayer.add([title, sub]);
+    plans.forEach((plan, i) => this.addPlanRow(plan, i, cx + 24, cy + 82 + i * 74, w - 48));
+    const hint = this.add.text(cx + w / 2, cy + h - 26, 'クリック / 1〜3キーで選択　ESC / 右クリックで「いつも通り」', {
+      fontSize: '12px', color: UI.inkSoft
+    }).setOrigin(0.5, 0);
+    this.modalLayer.add(hint);
+  }
+
+  addPlanRow(plan, index, x, y, w) {
+    const isDefault = plan.id === 'default';
+    const row = this.add.rectangle(x, y, w, 64, isDefault ? 0x2f4a73 : 0x8c2b1f, 1).setOrigin(0, 0);
+    row.setStrokeStyle(2, UI.gold, 1).setInteractive({ useHandCursor: true }).setScrollFactor(0);
+    const name = this.add.text(x + 18, y + 9, `${index + 1}. ${plan.name}${isDefault ? '（デフォルト）' : ''}`, {
+      fontFamily: UI.serif, fontSize: '17px', fontStyle: 'bold', color: UI.cream
+    });
+    const desc = this.add.text(x + 18, y + 36, plan.desc, { fontSize: '13px', color: '#e8dcb8' });
+    row.on('pointerover', () => row.setAlpha(0.85));
+    row.on('pointerout', () => row.setAlpha(1));
+    row.on('pointerdown', (pointer, lx, ly, event) => {
+      if (!pointer.leftButtonDown()) return;
+      event.stopPropagation();
+      window.sfx.select();
+      this.applyPlan(plan);
+    });
+    this.modalLayer.add([row, name, desc]);
+  }
+
+  /** 選んだ作戦を反映する: 開始位置の変更・囮の設定。補正は戦闘計算の文脈経由で効く */
+  applyPlan(plan) {
+    this.plan = plan;
+    this.decoy = plan.decoy
+      ? { unitId: plan.decoy.unitId, untilTurn: this.turn + plan.decoy.turns - 1 }
+      : null;
+    (plan.starts || []).forEach(start => {
+      const unit = this.units.find(u => u.id === start.id);
+      if (!unit) return;
+      unit.x = start.x;
+      unit.y = start.y;
+      unit.container.setPosition(unit.x * TILE_SIZE + TILE_SIZE / 2, unit.y * TILE_SIZE + TILE_SIZE / 2);
+    });
+    this.modalLayer.removeAll(true);
+    const allen = this.units.find(u => u.id === 'allen');
+    if (allen) {
+      this.updateCursor(allen.x, allen.y);
+      this.scrollToTile(allen.x, allen.y);
+      this.updateInfoPanel(allen.x, allen.y);
+    }
+    this.startChapterBanner();
+  }
+
+  startChapterBanner() {
+    const planLabel = this.plan && this.plan.id !== 'default' ? `／作戦「${this.plan.name}」` : '';
+    this.showPhaseBanner(
+      'PLAYER PHASE',
+      `TURN ${this.turn} - ${CURRENT_STAGE.objective.text}${planLabel}`,
+      0x1d4ed8,
+      () => { this.state = 'IDLE'; }
+    );
+  }
+
+  bondEntry(aId, bId) {
+    const key = bondPairKey(aId, bId);
+    if (!CAMPAIGN.bonds[key]) CAMPAIGN.bonds[key] = { points: 0, viewed: false };
+    return CAMPAIGN.bonds[key];
+  }
+
+  adjacentAllies(unit) {
+    return this.units.filter(u => u.alive && u.id !== unit.id && u.faction === unit.faction
+      && Math.abs(u.x - unit.x) + Math.abs(u.y - unit.y) === 1);
+  }
+
+  /** 行動終了時、隣接する味方との絆ポイントを溜める。閾値到達で支援会話が解禁される */
+  gainBondPoints(unit) {
+    if (unit.faction !== 'player') return;
+    const unlocked = [];
+    this.adjacentAllies(unit).forEach(ally => {
+      const entry = this.bondEntry(unit.id, ally.id);
+      if (entry.viewed) return;
+      entry.points += 1;
+      if (entry.points === STORY.bondThreshold) unlocked.push(`${unit.name}＆${ally.name}`);
+    });
+    if (unlocked.length > 0) {
+      this.showFloatingTip(`💬 絆が深まった！${unlocked.join('、')}の支援会話が可能（行動メニュー）`, 2800);
+    }
+  }
+
+  /** 支援会話が開ける（閾値到達・未閲覧）隣接の味方 */
+  readyBondPartners(unit) {
+    return this.adjacentAllies(unit).filter(ally => {
+      const entry = this.bondEntry(unit.id, ally.id);
+      return !entry.viewed && entry.points >= STORY.bondThreshold && STORY.bonds[bondPairKey(unit.id, ally.id)];
+    });
+  }
+
+  /** 支援会話を開く。クリック／Enterで進み、終わると行動終了になる */
+  openBondTalk(unit, ally) {
+    const key = bondPairKey(unit.id, ally.id);
+    const talk = STORY.bonds[key];
+    if (!talk) return;
+    this.state = 'BOND_TALK';
+    this.modalLayer.removeAll(true);
+    this.clearHighlights();
+    this.setInfoMode('none');
+    this.bondTalk = { unit, ally, key, talk, index: 0 };
+    const w = 640;
+    const h = 300;
+    const cx = Math.floor((SCREEN_WIDTH - w) / 2);
+    const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
+    const overlay = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.45)
+      .setOrigin(0, 0).setScrollFactor(0).setInteractive();
+    overlay.on('pointerdown', pointer => {
+      if (pointer.leftButtonDown()) this.advanceBondTalk();
+    });
+    this.modalLayer.add([overlay, ...createPanel(this, cx, cy, w, h, { alpha: 0.98 })]);
+    const title = this.add.text(cx + w / 2, cy + 16, `💬 絆：${unit.name}＆${ally.name}「${talk.title}」`, {
+      fontFamily: UI.serif, fontSize: '19px', fontStyle: 'bold', color: UI.crimson
+    }).setOrigin(0.5, 0);
+    this.bondPortrait = createPortraitSlot(this, cx + 28, cy + 72, 120);
+    this.bondNameText = this.add.text(cx + 176, cy + 66, '', {
+      fontFamily: UI.serif, fontSize: '18px', fontStyle: 'bold', color: UI.navy
+    });
+    this.bondBodyText = this.add.text(cx + 176, cy + 100, '', {
+      fontFamily: UI.serif, fontSize: '17px', fontStyle: 'bold', color: UI.ink,
+      lineSpacing: 9, wordWrap: { width: w - 176 - 32, useAdvancedWrap: true }
+    });
+    const hint = this.add.text(cx + w - 24, cy + h - 24, 'クリック / Enter で進む（ESCでスキップ）▼', {
+      fontSize: '12px', color: UI.inkSoft
+    }).setOrigin(1, 1);
+    this.modalLayer.add([title, this.bondPortrait, this.bondNameText, this.bondBodyText, hint]);
+    this.showBondLine();
+  }
+
+  showBondLine() {
+    const line = this.bondTalk.talk.lines[this.bondTalk.index];
+    setPortraitSlot(this.bondPortrait, STORY.speakerPortraits[line.speaker]);
+    this.bondNameText.setText(line.speaker);
+    this.bondBodyText.setText(line.text);
+  }
+
+  advanceBondTalk() {
+    if (!this.bondTalk) return;
+    window.sfx.select();
+    this.bondTalk.index += 1;
+    if (this.bondTalk.index < this.bondTalk.talk.lines.length) this.showBondLine();
+    else this.finishBondTalk();
+  }
+
+  finishBondTalk() {
+    if (!this.bondTalk) return;
+    const { unit, key } = this.bondTalk;
+    this.bondTalk = null;
+    this.bondEntry(unit.id, key.split('+').find(id => id !== unit.id)).viewed = true;
+    this.modalLayer.removeAll(true);
+    this.showFloatingTip(
+      `💬 絆が深まった！隣接時 命中+${STORY.bondBonus.hit}・回避+${STORY.bondBonus.avo}`, 2400
+    );
+    this.finishUnitAction(unit);
+  }
+
+  /** 人物パネルの特性欄（名前＋1行説明） */
+  formatTraits(u) {
+    return (u.traits || []).map(t => `★${t.name}：${t.desc}`).join('\n');
+  }
+
+  /** 人物パネルの絆進捗欄（味方のみ） */
+  formatBondProgress(u) {
+    if (u.faction !== 'player') return '';
+    const parts = this.units
+      .filter(other => other.faction === 'player' && other.id !== u.id)
+      .map(other => {
+        const entry = CAMPAIGN.bonds[bondPairKey(u.id, other.id)];
+        if (!entry || (!entry.viewed && entry.points === 0)) return null;
+        return `${other.name} ${entry.viewed ? '会話済' : `${entry.points}/${STORY.bondThreshold}`}`;
+      })
+      .filter(Boolean);
+    return parts.length > 0 ? `絆：${parts.join('・')}` : '絆：隣接して行動を終えると溜まる';
   }
 
   // ==========================================================================
@@ -756,10 +984,13 @@ class SRPGScene extends Phaser.Scene {
       'WASD / 矢印キー: カメラ移動（押している間）',
       'マウスホイール: ズーム（カーソル位置を中心に拡大・縮小）',
       'ピンチアウト / ピンチイン: ズーム（スマホ）',
+      '作戦会議: 章開始に3択（ESC / 右クリックで「いつも通り」）',
+      '特性: 人物パネルに表示。条件を満たすと戦闘に効く',
+      '絆: 味方と隣接して行動を終えると溜まり、支援会話が開ける',
       '',
       '☰ メニュー: 勝利条件・ターン終了・危険範囲・Config'
     ];
-    this.openTextPanel('キー操作説明', lines, 500, 320);
+    this.openTextPanel('キー操作説明', lines, 500, 370);
   }
 
   /** 画面中央の羊皮紙パネルに見出しと本文を出す。閉じるボタン・外側クリック・ESC・右クリックで閉じる */
@@ -1105,12 +1336,17 @@ class SRPGScene extends Phaser.Scene {
     this.infoHpBg = this.add.rectangle(INFO_COLUMN_X, 93, INFO_HP_BAR_WIDTH, 10, UI.leatherDark, 1).setOrigin(0, 0);
     this.infoHpBg.setStrokeStyle(1, UI.gold);
     this.infoHpFill = this.add.rectangle(INFO_COLUMN_X + 1, 94, 0, 8, 0x22c55e, 1).setOrigin(0, 0);
-    this.unitStatsText = this.add.text(22, 109, '', { fontSize: '13px', color: UI.ink, lineSpacing: 5 });
-    this.unitWeaponBox = this.add.text(22, 175, '', {
-      fontSize: '12px', color: '#7a4b00', lineSpacing: 2, wordWrap: { width: w - 44, useAdvancedWrap: true }
+    this.unitStatsText = this.add.text(22, 108, '', { fontSize: '13px', color: UI.ink, lineSpacing: 1 });
+    this.unitWeaponBox = this.add.text(22, 160, '', {
+      fontSize: '12px', color: '#7a4b00', lineSpacing: 1, wordWrap: { width: w - 44, useAdvancedWrap: true }
+    });
+    // 特性（名前＋1行説明。ADR-0022）。武器欄の直下に置き、台詞はその下へずらす
+    this.unitTraitsText = this.add.text(22, 210, '', {
+      fontSize: '11px', fontStyle: 'bold', color: '#7a2d12', lineSpacing: 0,
+      wordWrap: { width: w - 44, useAdvancedWrap: true }
     });
     this.unitQuoteText = this.add.text(22, 255, '', {
-      fontFamily: UI.serif, fontSize: '12px', fontStyle: 'bold', color: UI.inkSoft,
+      fontFamily: UI.serif, fontSize: '11px', fontStyle: 'bold', color: UI.inkSoft, lineSpacing: 1,
       wordWrap: { width: w - 44, useAdvancedWrap: true }
     });
     // 足元の地形（1行）。キャラ表示中も地形効果が分かるように
@@ -1118,13 +1354,18 @@ class SRPGScene extends Phaser.Scene {
     footBox.setStrokeStyle(1, 0x8a6a30);
     this.unitTerrainText = this.add.text(22, 308, '', { fontSize: '12px', color: UI.teal });
     const triGuide = this.add.text(
-      w / 2, 336,
+      w / 2, 333,
       '【3すくみ】 ⚔️剣 ＞ 🪓斧 ＞ 🔱槍 ＞ ⚔️剣\n（有利: 威力+2・命中+15% ／ 🏹弓は天馬に特效）',
-      { fontSize: '11px', color: UI.inkSoft, align: 'center', lineSpacing: 3, wordWrap: { width: w - 28, useAdvancedWrap: true } }
+      { fontSize: '10px', color: UI.inkSoft, align: 'center', lineSpacing: 2, wordWrap: { width: w - 28, useAdvancedWrap: true } }
     ).setOrigin(0.5, 0);
+    // 絆の進捗（3すくみ案内の下。ADR-0022）
+    this.unitBondText = this.add.text(22, 378, '', {
+      fontSize: '11px', color: UI.teal, wordWrap: { width: w - 44, useAdvancedWrap: true }
+    });
     panel.add([
       unitBox, this.portraitSlot, this.unitHeader, this.unitSubHeader, this.infoHpBg, this.infoHpFill,
-      this.unitStatsText, this.unitWeaponBox, this.unitQuoteText, footBox, this.unitTerrainText, triGuide
+      this.unitStatsText, this.unitWeaponBox, this.unitTraitsText, this.unitQuoteText,
+      footBox, this.unitTerrainText, triGuide, this.unitBondText
     ]);
     return panel;
   }
@@ -1182,9 +1423,13 @@ class SRPGScene extends Phaser.Scene {
     this.unitWeaponBox.setText(
       `装備: ${w.icon} ${w.name}\n威力:${w.mt} / 命中:${w.hit} / 必殺:${w.crit} / 射程:${rangeStr}\n${w.desc}`
     );
-    // 武器欄の行数に応じて、台詞をその直下に置く（重ならないように）
-    this.unitQuoteText.setY(this.unitWeaponBox.y + this.unitWeaponBox.height + 6);
+    // 武器欄→特性欄→台詞の順に、行数に応じて直下へ置く（重ならないように）
+    this.unitTraitsText.setText(this.formatTraits(u));
+    this.unitTraitsText.setY(this.unitWeaponBox.y + this.unitWeaponBox.height + 3);
+    const traitsH = this.unitTraitsText.text ? this.unitTraitsText.height + 3 : 0;
+    this.unitQuoteText.setY(this.unitTraitsText.y + traitsH);
     this.unitQuoteText.setText(u.quote || '');
+    this.unitBondText.setText(this.formatBondProgress(u));
     const t = TERRAIN[STAGE_MAP[u.y][u.x]];
     this.unitTerrainText.setText(`足元: ${t.name}  ${this.formatTerrainEffects(t).replace(/ {2}\/ {2}/g, ' ')}`);
   }
@@ -1608,12 +1853,27 @@ class SRPGScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-ESC', () => {
       this.handleCancel();
     });
+    // 支援会話は Enter / Space でも進む。作戦会議は 1〜3 キーでも選べる
+    this.input.keyboard.on('keydown-ENTER', () => {
+      if (this.state === 'BOND_TALK') this.advanceBondTalk();
+    });
+    this.input.keyboard.on('keydown-SPACE', () => {
+      if (this.state === 'BOND_TALK') this.advanceBondTalk();
+    });
+    ['ONE', 'TWO', 'THREE'].forEach((key, i) => {
+      this.input.keyboard.on(`keydown-${key}`, () => {
+        if (this.state === 'PLAN' && this.planOptions && this.planOptions[i]) {
+          this.applyPlan(this.planOptions[i]);
+        }
+      });
+    });
   }
 
   /** ズームしてよい状態か。メニュー・行動メニュー・戦闘予測の表示中は、UI とマップの位置関係が崩れるので止める */
   canZoom() {
     return this.scene.isActive() && !this.isMenuOpen()
-      && this.state !== 'ACTION_MENU' && this.state !== 'BATTLE_FORECAST';
+      && this.state !== 'ACTION_MENU' && this.state !== 'BATTLE_FORECAST'
+      && this.state !== 'PLAN' && this.state !== 'BOND_TALK';
   }
 
   /**
@@ -1747,6 +2007,17 @@ class SRPGScene extends Phaser.Scene {
       this.closeMenu();
       return;
     }
+    if (this.state === 'PLAN') {
+      // 作戦会議は ESC / 右クリックでデフォルト（いつも通り）で進める
+      const plans = CURRENT_STAGE.plans || [];
+      const fallback = plans.find(plan => plan.id === 'default') || plans[0];
+      if (fallback) this.applyPlan(fallback);
+      return;
+    }
+    if (this.state === 'BOND_TALK') {
+      this.finishBondTalk();
+      return;
+    }
     if (this.state === 'UNIT_SELECTED') {
       window.sfx.cancel();
       this.selectedUnit = null;
@@ -1861,23 +2132,26 @@ class SRPGScene extends Phaser.Scene {
       const dist = Math.abs(node.x - enemy.x) + Math.abs(node.y - enemy.y);
       if (dist >= weapon.minRange && dist <= weapon.maxRange) {
         const terrain = TERRAIN[STAGE_MAP[node.y][node.x]];
+        // 特性・作戦・絆込みの予測で評価する（ランスの「一直線」回避やセリアの「高所の目」も効く）
+        const forecast = calculateCombatForecast(
+          unit, enemy, { x: node.x, y: node.y }, { x: enemy.x, y: enemy.y },
+          this.combatContext({ [unit.id]: node.x !== unit.x || node.y !== unit.y })
+        );
+        const expDmg = forecast.initiator.dmg * forecast.initiator.attacks * (forecast.initiator.hit / 100);
+        const expCounter = forecast.target.canAttack
+          ? forecast.target.dmg * forecast.target.attacks * (forecast.target.hit / 100)
+          : 0;
         candidates.push({
           x: node.x,
           y: node.y,
           cost: node.cost,
-          terrainScore: terrain.def * 10 + terrain.avo
+          score: expDmg * 3 - expCounter + terrain.def * 2 + terrain.avo / 10 - node.cost * 0.1
         });
       }
     }
 
     if (candidates.length === 0) return null;
-    // Prefer current tile if already in range, otherwise highest terrain defense/avoid, then shortest move
-    candidates.sort((a, b) => {
-      if (a.x === unit.x && a.y === unit.y) return -1;
-      if (b.x === unit.x && b.y === unit.y) return 1;
-      if (b.terrainScore !== a.terrainScore) return b.terrainScore - a.terrainScore;
-      return a.cost - b.cost;
-    });
+    candidates.sort((a, b) => (b.score - a.score) || (a.cost - b.cost));
     return candidates[0];
   }
 
@@ -1886,6 +2160,7 @@ class SRPGScene extends Phaser.Scene {
     const path = this.reconstructPath(this.reachableMap, destX, destY);
     this.clearHighlights();
 
+    unit.movedThisAction = destX !== unit.x || destY !== unit.y;
     unit.x = destX;
     unit.y = destY;
 
@@ -1928,6 +2203,7 @@ class SRPGScene extends Phaser.Scene {
     if (!unit || !this.originalPos) return;
     unit.x = this.originalPos.x;
     unit.y = this.originalPos.y;
+    unit.movedThisAction = false;
     unit.container.setPosition(
       unit.x * TILE_SIZE + TILE_SIZE / 2,
       unit.y * TILE_SIZE + TILE_SIZE / 2
@@ -2013,6 +2289,18 @@ class SRPGScene extends Phaser.Scene {
         }
       });
     }
+
+    // 3b. Bond talk (支援会話) - 閾値到達済みで未閲覧の隣接味方がいるとき
+    this.readyBondPartners(unit).forEach(ally => {
+      buttons.push({
+        label: `💬 絆：${ally.name}`,
+        color: 0x6b4a8c,
+        action: () => {
+          window.sfx.select();
+          this.openBondTalk(unit, ally);
+        }
+      });
+    });
 
     // 4. Wait (待機)
     buttons.push({
@@ -2127,6 +2415,7 @@ class SRPGScene extends Phaser.Scene {
     this.state = 'IDLE';
     this.refreshDangerZone();
     this.updateInfoPanel(unit.x, unit.y);
+    this.gainBondPoints(unit);
 
     this.checkAutoEndTurn();
   }
@@ -2183,14 +2472,14 @@ class SRPGScene extends Phaser.Scene {
     this.modalLayer.removeAll(true);
     this.setInfoMode('none'); // 予測ウィンドウに両者の情報があるので情報パネルは隠す
 
-    const forecast = calculateCombatForecast(attacker, defender);
+    const forecast = calculateCombatForecast(attacker, defender, undefined, undefined, this.combatContext());
     const attW = WEAPONS[attacker.weapon];
     const defW = WEAPONS[defender.weapon];
 
     const { attHpAfter, defHpAfter } = this.predictHpAfterBattle(attacker, defender, forecast);
 
     const w = 440;
-    const h = 335;
+    const h = 355;
     const cx = Math.floor((SCREEN_WIDTH - w) / 2);
     const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
 
@@ -2302,12 +2591,24 @@ class SRPGScene extends Phaser.Scene {
       this.modalLayer.add([midLbl, aTxt, dTxt]);
     });
 
+    // 発動中の特性・作戦・絆（ADR-0022）
+    const activeTraits = [...new Set([...forecast.initiator.traits, ...forecast.target.traits])];
+    this.forecastTraitsText = this.add.text(
+      cx + w / 2, cy + 262,
+      activeTraits.length > 0 ? `発動中：${activeTraits.join('・')}` : '',
+      {
+        fontSize: '12px', fontStyle: 'bold', color: '#7a2d12', align: 'center',
+        wordWrap: { width: w - 32, useAdvancedWrap: true }
+      }
+    ).setOrigin(0.5, 0);
+    this.modalLayer.add(this.forecastTraitsText);
+
     // Confirm Attack & Cancel Buttons
-    const startBtn = this.add.rectangle(cx + 45, cy + 277, 165, 42, 0x8c2b1f, 1).setOrigin(0, 0);
+    const startBtn = this.add.rectangle(cx + 45, cy + 297, 165, 42, 0x8c2b1f, 1).setOrigin(0, 0);
     startBtn.setStrokeStyle(2, UI.gold);
     startBtn.setInteractive({ useHandCursor: true });
     startBtn.setScrollFactor(0);
-    const startLbl = this.add.text(cx + 45 + 82.5, cy + 277 + 21, '⚔️ 戦闘開始！', {
+    const startLbl = this.add.text(cx + 45 + 82.5, cy + 297 + 21, '⚔️ 戦闘開始！', {
       fontFamily: UI.serif,
       fontSize: '16px',
       fontStyle: 'bold',
@@ -2334,11 +2635,11 @@ class SRPGScene extends Phaser.Scene {
       });
     });
 
-    const backBtn = this.add.rectangle(cx + 230, cy + 277, 165, 42, 0x5b4a3a, 1).setOrigin(0, 0);
+    const backBtn = this.add.rectangle(cx + 230, cy + 297, 165, 42, 0x5b4a3a, 1).setOrigin(0, 0);
     backBtn.setStrokeStyle(2, UI.gold);
     backBtn.setInteractive({ useHandCursor: true });
     backBtn.setScrollFactor(0);
-    const backLbl = this.add.text(cx + 230 + 82.5, cy + 277 + 21, '↩️ やめる', {
+    const backLbl = this.add.text(cx + 230 + 82.5, cy + 297 + 21, '↩️ やめる', {
       fontFamily: UI.serif,
       fontSize: '15px',
       fontStyle: 'bold',
@@ -2360,7 +2661,7 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   executeCombat(initiator, target, onComplete) {
     this.state = 'ANIMATING';
-    const forecast = calculateCombatForecast(initiator, target);
+    const forecast = calculateCombatForecast(initiator, target, undefined, undefined, this.combatContext());
 
     // Build ordered attack strikes:
     // 1. Initiator strike 1
@@ -2525,6 +2826,15 @@ class SRPGScene extends Phaser.Scene {
 
     if (defender.hp <= 0) {
       defender.alive = false;
+      // 「お祭り男」: 倒した次のターンに攻撃・命中が上がる
+      const festival = (attacker.traits || []).find(t => t.id === 'festival');
+      if (festival) {
+        attacker.festivalTurn = this.turn + 1;
+        this.spawnFloatingText(
+          attacker.container.x, attacker.container.y - 34,
+          `🎉${festival.name}！次ターン絶好調`, '#fbbf24'
+        );
+      }
       this.tweens.add({
         targets: defender.container,
         alpha: 0,
@@ -2752,9 +3062,10 @@ class SRPGScene extends Phaser.Scene {
     this.clearHighlights();
     this.modalLayer.removeAll(true);
 
-    // Reset player acted visual tint
+    // Reset player acted visual tint（味方の movedThisAction は反撃の「一直線」判定に使うので残す）
     this.units.forEach(u => {
       u.acted = false;
+      if (u.faction === 'enemy') u.movedThisAction = false;
       this.updateUnitVisual(u);
     });
 
@@ -2776,6 +3087,7 @@ class SRPGScene extends Phaser.Scene {
 
     this.units.forEach(u => {
       u.acted = false;
+      u.movedThisAction = false;
       this.updateUnitVisual(u);
     });
 
@@ -2919,7 +3231,10 @@ class SRPGScene extends Phaser.Scene {
 
   /** Score for `enemy` attacking player `p` from tile `node` (damage, lethal, terrain, minus counter) */
   scoreEnemyAttack(enemy, p, node) {
-    const forecast = calculateCombatForecast(enemy, p, { x: node.x, y: node.y }, { x: p.x, y: p.y });
+    const forecast = calculateCombatForecast(
+      enemy, p, { x: node.x, y: node.y }, { x: p.x, y: p.y },
+      this.combatContext({ [enemy.id]: node.x !== enemy.x || node.y !== enemy.y })
+    );
     const expectedDmg = forecast.initiator.dmg * forecast.initiator.attacks * (forecast.initiator.hit / 100);
     const expectedCounter = forecast.target.canAttack
       ? forecast.target.dmg * forecast.target.attacks * (forecast.target.hit / 100)
@@ -2927,7 +3242,30 @@ class SRPGScene extends Phaser.Scene {
     const lethalBonus = (forecast.initiator.dmg * forecast.initiator.attacks >= p.hp) ? 50 : 0;
     const terrainBonus = TERRAIN[STAGE_MAP[node.y][node.x]].def * 2;
 
-    return expectedDmg * 3 + lethalBonus + terrainBonus - expectedCounter;
+    return expectedDmg * 3 + lethalBonus + terrainBonus - expectedCounter + this.aiTargetBonus(enemy, p);
+  }
+
+  /** 囮作戦と「金に弱い」（砦・城門の味方を優先）による対象評価の上乗せ */
+  aiTargetBonus(enemy, p) {
+    let bonus = 0;
+    if (this.decoy && this.turn <= this.decoy.untilTurn && p.id === this.decoy.unitId) bonus += 60;
+    const greed = (enemy.traits || []).find(t => t.id === 'greed');
+    if (greed && greed.terrains.includes(STAGE_MAP[p.y][p.x])) bonus += greed.aiBonus;
+    return bonus;
+  }
+
+  /** 進軍先の基準にする味方。囮が有効なら囮へ、「金に弱い」は砦・城門の味方へ寄る */
+  advanceTargets(enemy, players) {
+    if (this.decoy && this.turn <= this.decoy.untilTurn) {
+      const decoyUnit = players.find(p => p.id === this.decoy.unitId);
+      if (decoyUnit) return [decoyUnit];
+    }
+    const greed = (enemy.traits || []).find(t => t.id === 'greed');
+    if (greed) {
+      const onFort = players.filter(p => greed.terrains.includes(STAGE_MAP[p.y][p.x]));
+      if (onFort.length > 0) return onFort;
+    }
+    return players;
   }
 
   /** Among reachable tiles, picks the one with the smallest distance in `distMap` (stays put if none is closer) */
@@ -2975,7 +3313,7 @@ class SRPGScene extends Phaser.Scene {
 
     // Otherwise, advance toward the player units: among reachable tiles, pick the one
     // with the smallest terrain-cost Dijkstra distance (full map) to the nearest player
-    const distMap = this.computeDistanceToPlayers(enemy, players);
+    const distMap = this.computeDistanceToPlayers(enemy, this.advanceTargets(enemy, players));
 
     const bestMoveNode = this.findBestAdvanceNode(enemy, reachableMap, distMap);
 
@@ -3222,7 +3560,7 @@ async function loadGameData() {
 
 /** データ JSON に出てくる文字（重複なし）。フォントの unicode-range 分割を先読みするための見本テキスト */
 function collectGlyphSample() {
-  const text = JSON.stringify([STORY, INITIAL_UNITS, TERRAIN, WEAPONS, STAGES.map(st => [st.name, st.objective])]);
+  const text = JSON.stringify([STORY, INITIAL_UNITS, TERRAIN, WEAPONS, STAGES.map(st => [st.name, st.objective, st.plans])]);
   return [...new Set(text)].join('');
 }
 

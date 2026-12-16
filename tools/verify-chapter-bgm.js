@@ -55,7 +55,14 @@ const CHAPTERS = [
       g.scene.getScenes(true).forEach(s => g.scene.stop(s.scene.key));
       g.scene.start(k, d);
     }, [key, data]);
-    await page.waitForTimeout(3000);
+    if (key === 'SRPGScene') {
+      // 作戦会議（ADR-0022）をESCでデフォルト選択して進める
+      await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'PLAN', null, { timeout: 15000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'IDLE', null, { timeout: 15000 });
+    } else {
+      await page.waitForTimeout(3000);
+    }
   };
   const musicInfo = sceneKey => page.evaluate(k => {
     const s = window.__game.scene.getScene(k);

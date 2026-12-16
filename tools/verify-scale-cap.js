@@ -33,7 +33,13 @@ const SCENE = "window.__game.scene.getScene('SRPGScene')";
     };
     await noScroll('title');
     await page.evaluate(() => { const g = window.__game; g.scene.getScenes(true).forEach(s => g.scene.stop(s.scene.key)); g.scene.start('SRPGScene', { stageIndex: 2 }); });
-    await page.waitForTimeout(3500);
+    // 作戦会議（ADR-0022）をESCでデフォルト選択して進める
+
+    await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'PLAN', null, { timeout: 15000 });
+
+    await page.keyboard.press('Escape');
+
+    await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'IDLE', null, { timeout: 15000 });
     await noScroll('battle');
     const box = await page.locator('canvas').boundingBox();
     const hb = await page.locator('#header-bar').boundingBox();
@@ -61,7 +67,8 @@ const SCENE = "window.__game.scene.getScene('SRPGScene')";
     const before = await st();
     const [dx0, dy0] = toPage(400, 300);
     // カメラのクランプ端に当たらないよう、余裕のある向きへドラッグする
-    const room = await page.evaluate(`(() => { const c = ${SCENE}.cameras.main; const b = c.getBounds(); return { x: b.right - c.worldView.right, y: b.bottom - c.worldView.bottom }; })()`);
+    // カメラ bounds は ADR-0015 で使わなくなったので、マップ寸法から余裕を計算する
+    const room = await page.evaluate(`(() => { const c = ${SCENE}.cameras.main; return { x: MAP_WIDTH - c.worldView.right, y: MAP_HEIGHT - c.worldView.bottom }; })()`);
     const sgnX = room.x > 80 ? 1 : -1, sgnY = room.y > 80 ? 1 : -1;
     await page.mouse.move(dx0, dy0); await page.mouse.down(); await page.mouse.move(dx0 - 60 * sgnX, dy0 - 40 * sgnY, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(200);
     const after = await st();

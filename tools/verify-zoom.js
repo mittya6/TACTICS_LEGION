@@ -28,7 +28,13 @@ const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
   await page.goto(base); await page.waitForTimeout(1500);
   const startStage = async idx => {
     await page.evaluate(i => { const g = window.__game; g.scene.getScenes(true).forEach(s => g.scene.stop(s.scene.key)); g.scene.start('SRPGScene', { stageIndex: i }); }, idx);
-    await page.waitForTimeout(3500);
+    // 作戦会議（ADR-0022）をESCでデフォルト選択して進める
+
+    await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'PLAN', null, { timeout: 15000 });
+
+    await page.keyboard.press('Escape');
+
+    await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'IDLE', null, { timeout: 15000 });
   };
   await startStage(2); // 第3章 24×18（1536×1152px）。下限 0.5 でちょうど全体が収まる
   const box = await page.locator('canvas').boundingBox();

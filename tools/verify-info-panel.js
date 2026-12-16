@@ -27,7 +27,13 @@ const check = (n, ok, extra = '') => { if (!ok) fails.push(n); console.log(`${ok
   await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   await page.goto(base); await page.waitForTimeout(1500);
   await page.evaluate(() => { const g = window.__game; g.scene.getScenes(true).forEach(s => g.scene.stop(s.scene.key)); g.scene.start('SRPGScene', { stageIndex: 2 }); });
-  await page.waitForTimeout(3500);
+  // 作戦会議（ADR-0022）をESCでデフォルト選択して進める
+
+  await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'PLAN', null, { timeout: 15000 });
+
+  await page.keyboard.press('Escape');
+
+  await page.waitForFunction(() => window.__game.scene.getScene('SRPGScene').state === 'IDLE', null, { timeout: 15000 });
   const box = await page.locator('canvas').boundingBox();
   const k = box.width / 768;
   const shot = n => page.screenshot({ path: path.join(OUT, n) });

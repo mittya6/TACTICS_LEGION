@@ -4,8 +4,10 @@
 /* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS */
 
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
-// 敗北後のやり直しは常に章開始時点の状態から始まる
-const CAMPAIGN = { roster: {} };
+// 敗北後のやり直しは常に章開始時点の状態から始まる。
+// bonds は絆ポイントと支援会話の閲覧済み（"allen+lance" -> {points, viewed}。ADR-0022）。
+// こちらは溜まった時点で更新し、敗北リトライでも巻き戻さない
+const CAMPAIGN = { roster: {}, bonds: {} };
 const DIALOGUE_PORTRAIT_SIZE = 150; // 会話ウィンドウの顔グラ表示サイズ(px)
 const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
 
@@ -71,6 +73,7 @@ class TitleScene extends Phaser.Scene {
 
     addTextButton(this, 440, 'はじめから', () => {
       CAMPAIGN.roster = {};
+      CAMPAIGN.bonds = {};
       this.scene.start('StoryScene', { stageIndex: 0, part: 'pre' });
     });
     this.setupMusic();

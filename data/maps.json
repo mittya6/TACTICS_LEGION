@@ -149,7 +149,21 @@
         {"template": "brigand_1", "x": 16, "y": 3},
         {"template": "brigand_1", "x": 12, "y": 5}
       ],
-      "objective": {"type": "boss", "bossId": "brigand_2", "text": "山賊頭目を討ち、村を守れ！"}
+      "objective": {"type": "boss", "bossId": "brigand_2", "text": "山賊頭目を討ち、村を守れ！"},
+      "plans": [
+        { "id": "default", "name": "いつも通り", "desc": "定位置から進む。補正なし" },
+        { "id": "forest", "name": "森を取る", "desc": "森の守りを背に布陣する（開始位置が前へ）",
+          "starts": [
+            {"id": "allen", "x": 3, "y": 12}, {"id": "lance", "x": 2, "y": 11},
+            {"id": "celia", "x": 1, "y": 11}, {"id": "lina", "x": 2, "y": 12}
+          ] },
+        { "id": "decoy_lance", "name": "ランスを囮に", "desc": "ランスが前に出て3ターン敵を引きつける",
+          "decoy": { "unitId": "lance", "turns": 3 },
+          "starts": [
+            {"id": "allen", "x": 2, "y": 12}, {"id": "lance", "x": 5, "y": 11},
+            {"id": "celia", "x": 1, "y": 12}, {"id": "lina", "x": 2, "y": 13}
+          ] }
+      ]
     },
     {
       "id": 2,
@@ -189,7 +203,17 @@
         {"template": "archer_1", "x": 15, "y": 9},
         {"template": "knight_1", "x": 13, "y": 8}
       ],
-      "objective": {"type": "rout", "text": "街道の帝国軍を全滅させよ！"}
+      "objective": {"type": "rout", "text": "街道の帝国軍を全滅させよ！"},
+      "plans": [
+        { "id": "default", "name": "いつも通り", "desc": "定位置から進む。補正なし" },
+        { "id": "morale", "name": "士気高揚", "desc": "3ターン 味方の命中+10・攻撃+1",
+          "effects": { "hit": 10, "atk": 1, "turns": 3 } },
+        { "id": "bridge", "name": "橋を押さえる", "desc": "南の橋の手前まで一気に進んで布陣する",
+          "starts": [
+            {"id": "allen", "x": 6, "y": 11}, {"id": "lance", "x": 7, "y": 11},
+            {"id": "celia", "x": 6, "y": 10}, {"id": "lina", "x": 5, "y": 11}
+          ] }
+      ]
     },
     {
       "id": 3,
@@ -232,7 +256,18 @@
         {"template": "mercenary_1", "x": 12, "y": 5},
         {"template": "mercenary_1", "x": 9, "y": 5}
       ],
-      "objective": {"type": "boss", "bossId": "boss_guld", "text": "ガルド将軍を討て！（城門の制圧でも勝利）"}
+      "objective": {"type": "boss", "bossId": "boss_guld", "text": "ガルド将軍を討て！（城門の制圧でも勝利）"},
+      "plans": [
+        { "id": "default", "name": "いつも通り", "desc": "定位置から進む。補正なし" },
+        { "id": "morale", "name": "決戦の士気", "desc": "3ターン 味方の攻撃+2・命中+5",
+          "effects": { "atk": 2, "hit": 5, "turns": 3 } },
+        { "id": "decoy_celia", "name": "セリアを囮に", "desc": "セリアが空から挑発し4ターン敵を引きつける",
+          "decoy": { "unitId": "celia", "turns": 4 },
+          "starts": [
+            {"id": "allen", "x": 3, "y": 16}, {"id": "lance", "x": 4, "y": 16},
+            {"id": "celia", "x": 5, "y": 14}, {"id": "lina", "x": 3, "y": 17}
+          ] }
+      ]
     }
   ]
 }
