@@ -44,6 +44,11 @@
       "path": "img/character/enemy_boss.png",
       "frameWidth": 64,
       "frameHeight": 64
+    },
+    "enemy_brigand_chief": {
+      "path": "img/character/enemy_brigand_chief.png",
+      "frameWidth": 64,
+      "frameHeight": 64
     }
   },
   "units": [
@@ -214,7 +219,7 @@
       "faction": "enemy",
       "aiType": "aggressive",
       "moveType": "infantry",
-      "spriteKey": "enemy_axe",
+      "spriteKey": "enemy_brigand_chief",
       "x": 2,
       "y": 2,
       "lv": 2,

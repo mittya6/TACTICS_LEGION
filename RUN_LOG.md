@@ -533,3 +533,27 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - 新規 `tools/verify-features.js`: **PASS 29 / FAIL 0、JSエラー0**。特性10種の計算効果（逆境の攻撃/防御、庇う、祭り、一直線、高所、弓怖い、ムードメーカー本人除外、臆病、威圧感）、絆補正、敵AIの金に弱い・囮評価、作戦会議の表示・森/囮/士気の反映・士気の期限切れ・ESCデフォルト、人物パネルの特性/絆表示、戦闘予測の発動中表示、絆ポイント蓄積→解禁→行動メニュー→支援会話→閲覧済み→補正、データ妥当性（全章の開始位置等）を確認。スクリーンショット `verify-features/01〜05` を目視確認（作戦会議・人物パネル・戦闘予測・絆コマンド・支援会話。重なりは修正済み）。
 - 既存検証: `verify-info-panel.js` ALL PASS（43項目）、`verify-ui-menu.js` ALL PASS、`verify-zoom.js` ALL PASS、`verify-scale.js` ALL PASS、`verify-scale-cap.js` ALL PASS、`verify-battle-bgm.js` PASS 10 / FAIL 0、`verify-chapter-bgm.js` PASS 32 / FAIL 0。なお scale 系2本はドラッグ方向の判定が ADR-0015 で廃止されたカメラ bounds（現在は0）を参照していて今回の変更前から FAIL していたため、マップ寸法から余裕を計算するよう検証側を修正した（ゲーム側の挙動は不変）。
 - 未確認: 実機（スマホ）での作戦会議・支援会話のタップ感触。バランス（特性・作戦・絆補正の強さ）は実プレイでの判定待ち。特に「ランスを止めると弱いのが面倒か面白いか」は特性案の試作判定ポイント。
+
+## 追記（2026-12-18）: 山賊頭目の専用スプライト（ADR-0023）
+
+### 依頼
+- 安田の要望:「TACTICS_LEGIONだけど山賊頭目のマップ上のアイコンもオリジナルにしてほしい」。pushはしない。
+
+### 実装
+- 山賊頭目（`brigand_2`）は山賊兵と同じ `enemy_axe` を共有していたため、専用スプライト `enemy_brigand_chief` を新規作成。設定画（`spec/img/character/brigand_2_sheet.png`）を参照にターンアラウンド（正面・背面・右向き、マゼンタ背景）を生成し、既存パイプライン `tools/make_sprites.py --height 60 --max-width 62` で 192×256・64×64フレーム・3列×4行シートに組み立て。ちょんまげ・濃い髭・毛皮の襟・素肌の胸と金飾り・巨大な鉄斧で、山賊兵より一回り大きく幅広い。
+- `data/characters.json`: `spritesheets` に `enemy_brigand_chief` を追加、`brigand_2` の `spriteKey` のみ差し替え。他ユニット・能力値・特性「金に弱い」は不変。コード変更なし。
+- ADR-0023 を追加し一覧表を更新。原画・プロンプトは `img/character/source/enemy_brigand_chief_turnaround.png` / `enemy_brigand_chief_prompt.txt`。
+
+### 検証
+- `npm run lint` エラーなし。
+- 既存verify 8本すべて ALL PASS / FAIL 0、JSエラー0（battle-bgm 10、chapter-bgm 32、features、info-panel、scale-cap、scale、ui-menu、zoom）。
+- 第1章マップで表示確認: 頭目のテクスチャが `enemy_brigand_chief`、山賊兵は `enemy_axe` のまま。スクリーンショット `verify-sprites/05-brigand-chief-map.png`（通常倍率・人物パネル付き）と `06-brigand-chief-closeup.png`（ズーム、山賊兵との比較）を目視確認。
+
+### 追記（2026-12-18）: 山賊頭目スプライトの頭身修正
+- 安田の指摘「他のアイコンだと3、4頭身ぐらいだけど、頭目だけ5、6頭身あるんじゃない？」を受けて再生成。`enemy_axe_turnaround.png` を頭身・画風の参照、初版ターンアラウンドを設定の参照として渡し、頭が全高の約1/3のデフォルメに直した。ちょんまげ・濃い髭・毛皮の襟・金飾り・巨大な鉄斧と、山賊兵より少し大きく幅広い体格は維持。`tools/make_sprites.py --height 60 --max-width 62` でシート再組み立て。ADR-0023に追記、プロンプトファイルにも再生成条件を追記。
+- スクリーンショット `verify-sprites/05-brigand-chief-map.png`・`06-brigand-chief-closeup.png` を撮り直し、頭目と山賊兵の頭身が揃ったことを目視確認。
+
+### 追記（2026-12-18）: 山賊頭目スプライトの頭サイズ再修正
+- 安田の指摘「他のマップ上のキャラクターアイコンと比べると頭小さいね。さっきとあまり変わってない印象」を受けて再生成。正面フレーム実測で頭の全高比はアレン29.8%・リナ28.1%・山賊兵25.5%・ガルド30.6%・頭目(旧)25.9%（顔幅も狭い）。`enemy_boss`/`enemy_axe` を参照に、頭が全高の35〜40%・約2.5頭身・顔幅は肩幅近く、と誇張指定して生成し直した。
+- 生成画像は背景が純マゼンタでなく背面の斧と横向きの結び髪が横に重なったため、3ポーズを連結成分で抽出して純マゼンタ背景に並べ直したものを原画 `img/character/source/enemy_brigand_chief_turnaround.png` とし、`tools/make_sprites.py --height 60 --max-width 62` でシート再組み立て。ADR-0023とプロンプトファイルに追記。
+- スクリーンショット `verify-sprites/05-brigand-chief-map.png`（第1章マップ）・`06-brigand-chief-closeup.png`（アレン・リナ・山賊兵・頭目の並び、ズーム）を撮り直し、`07-head-size-compare.png`（スプライト正面の頭サイズ比較）を追加。

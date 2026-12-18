@@ -1,0 +1,23 @@
+Generate exactly ONE wide landscape image: a character turnaround sheet for an SRPG map sprite, based on the character design sheet at spec/img/character/brigand_2_sheet.png (the brigand chief: 42-year-old huge muscular man, shaved head with dark topknot ponytail, thick dark beard, fierce stern eyes, scar on cheek, fur-collared dark brown sleeveless long coat worn open over bare muscular chest with beige waist wraps, stolen round gold pendant on his chest, wide leather belt, baggy dark brown trousers, brown wrap boots, studded leather wrist guards). Ignore the text, labels, panels and layout of the reference image; only match the character's hairstyle, beard, face, outfit design and colors in chibi form.
+
+Composition (strict): the SAME single character shown exactly THREE times in one horizontal row, equally spaced, all the same height, feet aligned on the same baseline, full body from head to feet with nothing cropped. From left to right: (1) FRONT view facing the viewer, (2) BACK view seen from directly behind (back of the head with topknot and back of the fur-collared coat, absolutely no face visible), (3) SIDE view in strict profile facing RIGHT (nose pointing to the right edge of the image). The three figures must NOT touch or overlap each other; leave a wide gap of plain background between them, and keep the axe inside each figure's own space so the gaps stay clear.
+
+Style (strict, identical for all figures): cute chibi character, 2 to 2.5 heads tall, big head, short stocky bulky body noticeably broader and more imposing than a normal soldier, SRPG / tactical RPG map sprite. Clean cel shading, thick dark outlines, vivid flat solid colors, simple bold readable shapes, minimal detail. Neutral standing idle pose on foot (no horse, no mount). He holds a huge heavy iron axe with a long wooden handle and a large grey steel blade, gripped in one hand and hanging down at his side in every view (in the back view the axe is still visible at his side).
+
+Background (strict): the ENTIRE background is one flat solid pure magenta color #FF00FF, edge to edge, no gradient, no vignette. No text, no letters, no labels, no border, no frame, no shadow, no ground, no floor line, no props, no scenery, no watermark, no extra characters, no duplicate limbs. Do not use magenta/pink/purple anywhere on the character, clothing or weapon. Only the three figures on solid #FF00FF magenta.
+
+Output: img/character/source/enemy_brigand_chief_turnaround.png
+Sheet: python3 tools/make_sprites.py img/character/source/enemy_brigand_chief_turnaround.png img/character/enemy_brigand_chief.png --height 60 --max-width 62
+
+[2026-12-18 頭身修正]
+初版はプロンプトで 2〜2.5頭身と指定したのに 5〜6頭身で生成され、他ユニット（3〜4頭身）と釣り合わなかった。
+再生成では enemy_axe_turnaround.png を頭身・画風の参照、初版ターンアラウンドを設定（ちょんまげ・髭・毛皮襟・金飾り・巨大な鉄斧）の参照として渡し、
+「頭は全高の約1/3、脚は短くずんぐり、山賊兵より幅広く。ただし頭身比は山賊兵と同じ」と明示した。
+
+[2026-12-18 頭サイズ再修正]
+2版目でも安田から「他のアイコンと比べると頭小さい。さっきとあまり変わってない印象」と指摘。
+実測（正面フレーム、頭頂〜顎／全高）: アレン29.8%・リナ28.1%・山賊兵25.5%・ガルド30.6%・頭目(旧)25.9%で、頭目は顔幅も狭かった。
+再生成では enemy_boss / enemy_axe のターンアラウンドを頭の大きさの参照として渡し、
+「頭（ちょんまげ除く）は全高の35〜40%、約2.5頭身、顔は肩幅に近い幅」と誇張して指定した。
+生成画像は背景が純マゼンタでなく、背面の斧と横向きの結び髪が横方向に重なって make_sprites.py で切り分けられなかったため、
+3ポーズを連結成分で抽出し、純マゼンタ背景に間隔を空けて並べ直したものを原画（enemy_brigand_chief_turnaround.png）とした。
