@@ -115,5 +115,35 @@
     "isMagic": true,
     "effective": [],
     "desc": "炎の魔道書（射程1〜2）。敵の魔防でダメージ計算し地形回避を無視。"
+  },
+  "javelin": {
+    "id": "javelin",
+    "name": "手槍",
+    "type": "lance",
+    "icon": "🔱",
+    "mt": 6,
+    "hit": 70,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 2,
+    "isMagic": false,
+    "effective": [],
+    "desc": "投げても使える槍（射程1〜2）。城壁の向こうの敵にも届く。"
+  },
+  "armor_breaker": {
+    "id": "armor_breaker",
+    "name": "鎧砕きの槍",
+    "type": "lance",
+    "icon": "🔱",
+    "mt": 7,
+    "hit": 80,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [
+      "armor"
+    ],
+    "desc": "重い鎧の継ぎ目を突く槍。重装に特效！"
   }
 }

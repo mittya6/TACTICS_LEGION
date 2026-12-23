@@ -9,7 +9,8 @@
 // こちらは溜まった時点で更新し、敗北リトライでも巻き戻さない
 const CAMPAIGN = { roster: {}, bonds: {} };
 const DIALOGUE_PORTRAIT_SIZE = 150; // 会話ウィンドウの顔グラ表示サイズ(px)
-const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
+// weapon は村でもらった武器を次章へ持ち越すため（改善案10、ADR-0027）
+const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res', 'weapon'];
 
 // 進行の保存（ADR-0025）。章の開始時と章クリア時に「次に始める章・引き継ぎ・絆」を localStorage に書く。
 // タイトルの「続きから」はその章の開始（章カード→戦闘前会話）から再開する。全章クリアで消す

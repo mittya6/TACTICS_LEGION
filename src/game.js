@@ -128,8 +128,11 @@ class SRPGScene extends Phaser.Scene {
 
     // HUD・情報ウィンドウ・モーダルは画面固定。マップ全体をカメラでスクロールする
     [this.uiLayer, this.infoLayer, this.modalLayer, this.menuLayer].forEach(layer => layer.setScrollFactor(0));
+    // 村（改善案8）。章ごとの状態: intact（無事）/ visited（訪問済み）/ ruined（壊された）。リトライで元に戻る
+    this.villages = (CURRENT_STAGE.villages || []).map(v => ({ ...v, state: 'intact' }));
     // Build Map
     this.buildMap();
+    this.villages.forEach(v => this.refreshVillageTile(v));
 
     // Cursor Box
     this.cursorBox = this.add.rectangle(0, 0, TILE_SIZE - 4, TILE_SIZE - 4);
@@ -177,7 +180,7 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   generateTerrainTextures() {
     // 再起動時は生成済み（フォールバック用として残している手続き描画。画像が読めたタイルでは使われない）
-    if (this.textures.exists('tile_throne')) return;
+    if (this.textures.exists('tile_village')) return;
     const g = this.make.graphics({ x: 0, y: 0, add: false });
 
     // --- 0: Plains ---
@@ -303,6 +306,24 @@ class SRPGScene extends Phaser.Scene {
     g.fillStyle(0xffea85, 1);
     g.fillCircle(32, 11, 5);
     g.generateTexture('tile_throne', 64, 64);
+
+    // --- 7: Village（改善案8。タイル画像はまだないので手続き描画のみ） ---
+    g.clear();
+    g.fillStyle(0x5da14e, 1);
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle(0xc9a26b, 1); // 土の道
+    g.fillRect(28, 44, 8, 20);
+    g.fillStyle(0xe8d9b0, 1); // 壁
+    g.fillRect(14, 26, 36, 22);
+    g.fillStyle(0xa2412e, 1); // 屋根
+    g.fillTriangle(8, 28, 32, 8, 56, 28);
+    g.fillStyle(0x5c3a21, 1); // 扉と窓
+    g.fillRect(28, 34, 8, 14);
+    g.fillRect(18, 32, 6, 6);
+    g.fillRect(40, 32, 6, 6);
+    g.lineStyle(1, 0x000000, 0.22);
+    g.strokeRect(0, 0, 64, 64);
+    g.generateTexture('tile_village', 64, 64);
   }
 
   onTerrainLoadError(file) {
@@ -527,6 +548,7 @@ class SRPGScene extends Phaser.Scene {
     unit.alive = true;
     unit.movedThisAction = false; // 「一直線」の判定用（移動アニメーション開始時に記録）
     unit.festivalTurn = 0;        // 「お祭り男」が発動するターン（撃破時に現在ターン+1）
+    unit.staffUses = unit.staff ? unit.staff.uses : 0; // 回復の杖の残り回数（章ごとに補充。改善案7）
 
     const container = this.add.container(
       unit.x * TILE_SIZE + TILE_SIZE / 2,
@@ -916,7 +938,9 @@ class SRPGScene extends Phaser.Scene {
 
   /** 人物パネルの特性欄（名前＋1行説明） */
   formatTraits(u) {
-    return (u.traits || []).map(t => `★${t.name}：${t.desc}`).join('\n');
+    const lines = (u.traits || []).map(t => `★${t.name}：${t.desc}`);
+    if (u.staff) lines.unshift(`🪄${u.staff.name}（残り${u.staffUses}回）：${u.staff.desc}`);
+    return lines.join('\n');
   }
 
   /** 人物パネルの絆進捗欄（味方のみ） */
@@ -1089,12 +1113,16 @@ class SRPGScene extends Phaser.Scene {
     }
     if (GATE_POS) lines.push('・アレンが城門（王城の門）に到達して制圧する');
     lines.push('・敵軍をすべて撃破する');
+    if (this.villages.length > 0) {
+      lines.push('', '【村】', '・味方が村で「訪問」すると傷薬や武器がもらえる', '・山賊が先に着くと村は壊される');
+    }
     lines.push('', '【敗北条件】', '・主人公アレンが倒れる', '・味方部隊が全滅する');
     return lines;
   }
 
   openVictoryPanel() {
-    this.openTextPanel(`第${CURRENT_STAGE.id}章「${CURRENT_STAGE.name}」 — 勝利条件`, this.victoryLines(), 480, 370);
+    const h = this.villages.length > 0 ? 460 : 370;
+    this.openTextPanel(`第${CURRENT_STAGE.id}章「${CURRENT_STAGE.name}」 — 勝利条件`, this.victoryLines(), 480, h);
   }
 
   openKeyHelpPanel() {
@@ -2418,6 +2446,9 @@ class SRPGScene extends Phaser.Scene {
       });
     }
 
+    // 3a. 回復の杖・村の訪問（改善案7・8）
+    buttons.push(...this.supportActionButtons(unit));
+
     // 3b. Bond talk (支援会話) - 閾値到達済みで未閲覧の隣接味方がいるとき
     this.readyBondPartners(unit).forEach(ally => {
       buttons.push({
@@ -2499,6 +2530,121 @@ class SRPGScene extends Phaser.Scene {
 
       this.modalLayer.add([btnBg, txt]);
     });
+  }
+
+  // ==========================================================================
+  // 7b. 村の訪問・回復の杖（改善案8・7・10）
+  // ==========================================================================
+  villageAt(x, y) {
+    return this.villages.find(v => v.x === x && v.y === y) || null;
+  }
+
+  /** 村タイルの見た目を状態に合わせる（訪問済みは暗く、壊されたら赤黒く。ラベルも付ける） */
+  refreshVillageTile(v) {
+    const tile = this.tileSprites[v.y][v.x];
+    if (v.label) v.label.destroy();
+    v.label = null;
+    if (v.state === 'intact') {
+      tile.clearTint();
+      return;
+    }
+    tile.setTint(v.state === 'visited' ? 0x8a8a8a : 0x6b2a20);
+    v.label = this.add.text(v.x * TILE_SIZE + 32, v.y * TILE_SIZE + 6, v.state === 'visited' ? '訪問済' : '廃墟', {
+      fontSize: '11px', fontStyle: 'bold', color: '#f6ecd0', backgroundColor: 'rgba(0,0,0,0.6)', padding: { x: 3, y: 1 }
+    }).setOrigin(0.5, 0);
+    this.mapLayer.add(v.label);
+  }
+
+  /** 村を訪れる。品物（傷薬・武器）を受け取り、行動終了。武器は指定のキャラの装備になり、次章へも引き継ぐ */
+  visitVillage(unit, village) {
+    village.state = 'visited';
+    this.refreshVillageTile(village);
+    const gift = village.gift || {};
+    let message = '';
+    if (gift.potions) {
+      unit.potions += gift.potions;
+      message = `${unit.name}は傷薬を${gift.potions}つ受け取った！`;
+    }
+    const receiver = gift.weapon && this.units.find(u => u.id === gift.unitId);
+    if (receiver) {
+      receiver.weapon = gift.weapon;
+      message = `${receiver.name}は「${WEAPONS[gift.weapon].name}」を手に入れた！`;
+    }
+    window.sfx.levelUp();
+    this.showFloatingTip(village.text, 2600);
+    this.spawnFloatingText(unit.container.x, unit.container.y - 30, message, '#fde047');
+    this.finishUnitAction(unit);
+  }
+
+  /** 「略奪」の敵が無事な村の上で動きを終えたら、その村を壊す */
+  raidVillage(enemy) {
+    const village = this.villageAt(enemy.x, enemy.y);
+    const raider = (enemy.traits || []).some(t => t.id === 'raider');
+    if (!raider || !village || village.state !== 'intact') return;
+    village.state = 'ruined';
+    this.refreshVillageTile(village);
+    window.sfx.defeat();
+    this.showFloatingTip('村が山賊に壊されてしまった…', 2000);
+  }
+
+  /** 回復の杖を使える隣の味方（HPが減っている者） */
+  staffTargets(unit) {
+    if (!unit.staff || unit.staffUses <= 0) return [];
+    return this.units.filter(u => u.alive && u.faction === unit.faction && u.id !== unit.id
+      && u.hp < u.maxHp && Math.abs(u.x - unit.x) + Math.abs(u.y - unit.y) === 1);
+  }
+
+  useStaff(unit, target) {
+    this.state = 'ANIMATING';
+    unit.staffUses--;
+    const healAmt = Math.min(unit.staff.amount, target.maxHp - target.hp);
+    target.hp += healAmt;
+    this.updateUnitVisual(target);
+    this.spawnFloatingText(target.container.x, target.container.y - 16, `+${healAmt} HP!`, '#4ade80');
+    const ring = this.add.circle(target.container.x, target.container.y, 10, 0x86efac, 0.6);
+    this.effectLayer.add(ring);
+    this.tweens.add({
+      targets: ring,
+      radius: 36,
+      alpha: 0,
+      duration: 500,
+      onComplete: () => {
+        ring.destroy();
+        this.finishUnitAction(unit);
+      }
+    });
+  }
+
+  /** 行動メニューの回復の杖（隣のHPが減っている味方ごと）と村の訪問（無事な村の上）のボタン（改善案7・8） */
+  supportActionButtons(unit) {
+    const out = [];
+    this.staffTargets(unit).forEach(ally => {
+      out.push({
+        label: `🪄 回復：${ally.name}`,
+        color: 0x2f6b4a,
+        action: () => {
+          window.sfx.heal();
+          this.modalLayer.removeAll(true);
+          this.clearHighlights();
+          this.useStaff(unit, ally);
+        }
+      });
+    });
+
+    const village = this.villageAt(unit.x, unit.y);
+    if (unit.faction === 'player' && village && village.state === 'intact') {
+      out.push({
+        label: '🏠 訪 問',
+        color: 0x7a5a20,
+        action: () => {
+          window.sfx.select();
+          this.modalLayer.removeAll(true);
+          this.clearHighlights();
+          this.visitVillage(unit, village);
+        }
+      });
+    }
+    return out;
   }
 
   usePotion(unit) {
@@ -3400,6 +3546,10 @@ class SRPGScene extends Phaser.Scene {
       const onFort = players.filter(p => greed.terrains.includes(STAGE_MAP[p.y][p.x]));
       if (onFort.length > 0) return onFort;
     }
+    // 「略奪」: 無事な村があれば村へ向かう（攻撃できる味方がいるときは攻撃が先。改善案8）
+    const raider = (enemy.traits || []).some(t => t.id === 'raider');
+    const intact = this.villages.filter(v => v.state === 'intact' && !this.getUnitAt(v.x, v.y));
+    if (raider && intact.length > 0) return intact;
     return players;
   }
 
@@ -3435,6 +3585,7 @@ class SRPGScene extends Phaser.Scene {
     if (bestAction) {
       this.reachableMap = reachableMap;
       this.moveUnitAlongPath(enemy, bestAction.destX, bestAction.destY, () => {
+        this.raidVillage(enemy);
         this.executeCombat(enemy, bestAction.target, onDone);
       });
       return;
@@ -3453,7 +3604,10 @@ class SRPGScene extends Phaser.Scene {
     const bestMoveNode = this.findBestAdvanceNode(enemy, reachableMap, distMap);
 
     this.reachableMap = reachableMap;
-    this.moveUnitAlongPath(enemy, bestMoveNode.x, bestMoveNode.y, onDone);
+    this.moveUnitAlongPath(enemy, bestMoveNode.x, bestMoveNode.y, () => {
+      this.raidVillage(enemy);
+      onDone();
+    });
   }
 
   // ==========================================================================
