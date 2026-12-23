@@ -123,6 +123,7 @@ module.exports = [
         CAMPAIGN: 'readonly',
         CARRY_STATS: 'readonly',
         CAMPAIGN_SAVE: 'readonly',
+        GAME_SETTINGS: 'readonly',
         ConfigScene: 'readonly',
         AUDIO_SETTINGS: 'readonly',
         UI: 'readonly',

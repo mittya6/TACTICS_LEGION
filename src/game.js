@@ -93,7 +93,7 @@ class SRPGScene extends Phaser.Scene {
     // Game State
     this.turn = 1;
     this.phase = 'player'; // 'player' | 'enemy'
-    this.state = 'IDLE';   // 'PLAN' | 'IDLE' | 'UNIT_SELECTED' | 'ACTION_MENU' | 'SELECT_TARGET' | 'BATTLE_FORECAST' | 'BOND_TALK' | 'ANIMATING' | 'ENEMY_PHASE' | 'GAME_OVER'
+    this.state = 'IDLE';   // 'PLAN' | 'PLAN_VIEW' | 'IDLE' | 'UNIT_SELECTED' | 'ACTION_MENU' | 'SELECT_TARGET' | 'BATTLE_FORECAST' | 'BOND_TALK' | 'ANIMATING' | 'ENEMY_PHASE' | 'GAME_OVER'
     this.showDangerZone = false;
     this.inspectedEnemy = null;
     this.selectedUnit = null;
@@ -102,6 +102,8 @@ class SRPGScene extends Phaser.Scene {
     this.plan = null;     // 作戦会議で選んだ作戦（data/maps.json の plans。ADR-0022）
     this.decoy = null;    // 囮作戦 { unitId, untilTurn }
     this.bondTalk = null; // 支援会話の進行状態
+    this.inCombat = false; // 戦闘演出中（「戦闘演出を省く」の倍率を掛ける区間。改善案9）
+    this.planPreview = []; // 作戦会議で開始位置を仮表示している枠（改善案5）
     if (!CAMPAIGN.bonds) CAMPAIGN.bonds = {};
     this.reachRects = []; // 移動範囲(青)のタイル。update で波打たせる
     this.infoUnit = null; // 情報ウィンドウに表示中のユニット
@@ -667,11 +669,12 @@ class SRPGScene extends Phaser.Scene {
     }
     this.state = 'PLAN';
     this.setInfoMode('none');
-    const w = 560;
-    const h = 126 + plans.length * 74;
-    const cx = Math.floor((SCREEN_WIDTH - w) / 2);
+    // 右寄せにして、左側（味方の開始位置がある側）の盤面が見えるようにする（改善案5）
+    const w = 440;
+    const h = 184 + plans.length * 74;
+    const cx = SCREEN_WIDTH - w - 12;
     const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
-    const overlay = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.45)
+    const overlay = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.25)
       .setOrigin(0, 0).setScrollFactor(0).setInteractive();
     this.modalLayer.add([overlay, ...createPanel(this, cx, cy, w, h, { alpha: 0.98 })]);
     const title = this.add.text(cx + w / 2, cy + 16, '⚔️ 作 戦 会 議', {
@@ -682,10 +685,74 @@ class SRPGScene extends Phaser.Scene {
     }).setOrigin(0.5, 0);
     this.modalLayer.add([title, sub]);
     plans.forEach((plan, i) => this.addPlanRow(plan, i, cx + 24, cy + 82 + i * 74, w - 48));
-    const hint = this.add.text(cx + w / 2, cy + h - 26, 'クリック / 1〜3キーで選択　ESC / 右クリックで「いつも通り」', {
-      fontSize: '12px', color: UI.inkSoft
+    this.addPlanMapButton(cx + w / 2, cy + h - 76);
+    const hint = this.add.text(cx + w / 2, cy + h - 50, 'クリック / 1〜3キーで選択　M: 地図を見る\nESC / 右クリックで「いつも通り」', {
+      fontSize: '12px', color: UI.inkSoft, align: 'center', lineSpacing: 4
     }).setOrigin(0.5, 0);
     this.modalLayer.add(hint);
+    this.showPlanPreview(this.defaultPlan());
+  }
+
+  defaultPlan() {
+    const plans = CURRENT_STAGE.plans || [];
+    return plans.find(plan => plan.id === 'default') || plans[0];
+  }
+
+  /** 「地図を見る」ボタン。作戦会議を一度閉じてマップと敵を見回せるようにする（改善案5） */
+  addPlanMapButton(x, y) {
+    const btn = this.add.rectangle(x, y, 220, 34, UI.leather, 1).setStrokeStyle(2, UI.gold).setScrollFactor(0);
+    btn.setInteractive({ useHandCursor: true });
+    btn.on('pointerdown', (pointer, lx, ly, event) => {
+      if (!pointer.leftButtonDown()) return;
+      event.stopPropagation();
+      this.openPlanMapView();
+    });
+    const label = this.add.text(x, y, '🗺 地図を見る', {
+      fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.cream
+    }).setOrigin(0.5);
+    this.modalLayer.add([btn, label]);
+  }
+
+  /** 作戦会議を閉じて地図を見る状態（PLAN_VIEW）。カメラ操作・ズーム・人物パネルが使える。戻るボタン／ESC／M で会議に戻る */
+  openPlanMapView() {
+    window.sfx.select();
+    this.state = 'PLAN_VIEW';
+    this.modalLayer.removeAll(true);
+    this.clearPlanPreview();
+    this.updateInfoPanel(this.cursorX, this.cursorY);
+    const w = 200;
+    this.planBackBtn = this.createHudButton(SCREEN_WIDTH - w - 8, 8, w, 36, '📋 作戦会議に戻る', 0x2f4a73, () => this.closePlanMapView());
+  }
+
+  closePlanMapView() {
+    window.sfx.select();
+    if (this.planBackBtn) this.planBackBtn.container.destroy();
+    this.planBackBtn = null;
+    this.openPlanMeeting();
+  }
+
+  /** 作戦の開始位置を青枠で仮表示し、カメラを寄せる（作戦に開始位置がなければ定位置） */
+  showPlanPreview(plan) {
+    this.clearPlanPreview();
+    const starts = plan.starts || CURRENT_STAGE.playerStarts;
+    starts.forEach(start => {
+      const rect = this.add.rectangle(start.x * TILE_SIZE + 3, start.y * TILE_SIZE + 3, TILE_SIZE - 6, TILE_SIZE - 6, 0x3b82f6, 0.35)
+        .setOrigin(0, 0).setStrokeStyle(3, 0x93c5fd, 1);
+      this.highlightLayer.add(rect);
+      this.planPreview.push(rect);
+    });
+    // アレンの開始位置が画面の左寄り（作戦会議のパネルに隠れない側）に来るようカメラを寄せる
+    const lead = starts.find(st => st.id === 'allen') || starts[0];
+    const off = this.viewOffset();
+    this.setCameraScroll(
+      (lead.x + 0.5) * TILE_SIZE - 150 / this.cameraZoom - off.x,
+      (lead.y + 0.5) * TILE_SIZE - (SCREEN_HEIGHT / 2) / this.cameraZoom - off.y
+    );
+  }
+
+  clearPlanPreview() {
+    this.planPreview.forEach(rect => rect.destroy());
+    this.planPreview = [];
   }
 
   addPlanRow(plan, index, x, y, w) {
@@ -696,8 +763,14 @@ class SRPGScene extends Phaser.Scene {
       fontFamily: UI.serif, fontSize: '17px', fontStyle: 'bold', color: UI.cream
     });
     const desc = this.add.text(x + 18, y + 36, plan.desc, { fontSize: '13px', color: '#e8dcb8' });
-    row.on('pointerover', () => row.setAlpha(0.85));
-    row.on('pointerout', () => row.setAlpha(1));
+    row.on('pointerover', () => {
+      row.setAlpha(0.85);
+      this.showPlanPreview(plan); // 選ぶと開始位置がどう変わるかを盤面に重ねる（改善案5）
+    });
+    row.on('pointerout', () => {
+      row.setAlpha(1);
+      if (this.state === 'PLAN') this.showPlanPreview(this.defaultPlan());
+    });
     row.on('pointerdown', (pointer, lx, ly, event) => {
       if (!pointer.leftButtonDown()) return;
       event.stopPropagation();
@@ -721,6 +794,7 @@ class SRPGScene extends Phaser.Scene {
       unit.container.setPosition(unit.x * TILE_SIZE + TILE_SIZE / 2, unit.y * TILE_SIZE + TILE_SIZE / 2);
     });
     this.modalLayer.removeAll(true);
+    this.clearPlanPreview();
     const allen = this.units.find(u => u.id === 'allen');
     if (allen) {
       this.updateCursor(allen.x, allen.y);
@@ -1030,7 +1104,7 @@ class SRPGScene extends Phaser.Scene {
       'WASD / 矢印キー: カメラ移動（押している間）',
       'マウスホイール: ズーム（カーソル位置を中心に拡大・縮小）',
       'ピンチアウト / ピンチイン: ズーム（スマホ）',
-      '作戦会議: 章開始に3択（ESC / 右クリックで「いつも通り」）',
+      '作戦会議: 章開始に3択（ESC / 右クリックで「いつも通り」、M で地図を見る）',
       '特性: 人物パネルに表示。条件を満たすと戦闘に効く',
       '絆: 味方と隣接して行動を終えると溜まり、支援会話が開ける',
       '',
@@ -1827,7 +1901,7 @@ class SRPGScene extends Phaser.Scene {
 
       if (this.cursorX !== tx || this.cursorY !== ty) {
         this.updateCursor(tx, ty);
-        if (this.state === 'IDLE' || this.state === 'UNIT_SELECTED' || this.state === 'SELECT_TARGET') {
+        if (['IDLE', 'UNIT_SELECTED', 'SELECT_TARGET', 'PLAN_VIEW'].includes(this.state)) {
           this.updateInfoPanel(tx, ty, true);
         }
         if (this.state === 'UNIT_SELECTED') {
@@ -1905,6 +1979,10 @@ class SRPGScene extends Phaser.Scene {
     });
     this.input.keyboard.on('keydown-SPACE', () => {
       if (this.state === 'BOND_TALK') this.advanceBondTalk();
+    });
+    this.input.keyboard.on('keydown-M', () => {
+      if (this.state === 'PLAN') this.openPlanMapView();
+      else if (this.state === 'PLAN_VIEW') this.closePlanMapView();
     });
     ['ONE', 'TWO', 'THREE'].forEach((key, i) => {
       this.input.keyboard.on(`keydown-${key}`, () => {
@@ -2053,10 +2131,13 @@ class SRPGScene extends Phaser.Scene {
       this.closeMenu();
       return;
     }
+    if (this.state === 'PLAN_VIEW') {
+      this.closePlanMapView();
+      return;
+    }
     if (this.state === 'PLAN') {
       // 作戦会議は ESC / 右クリックでデフォルト（いつも通り）で進める
-      const plans = CURRENT_STAGE.plans || [];
-      const fallback = plans.find(plan => plan.id === 'default') || plans[0];
+      const fallback = this.defaultPlan();
       if (fallback) this.applyPlan(fallback);
       return;
     }
@@ -2705,8 +2786,22 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   // 9. Dramatic Combat Execution & Level Up System
   // ==========================================================================
+  /**
+   * 演出の速さ（改善案9）。敵フェイズ中は「敵フェイズの速さ」、戦闘中で「戦闘演出を省く」なら3倍を掛ける。
+   * シーンの tween と時計（delayedCall）の両方に効かせるので、移動・戦闘・待ち時間がまとめて縮む
+   */
+  applyTimeScale() {
+    const phaseScale = this.phase === 'enemy' ? GAME_SETTINGS.enemySpeed : 1;
+    const combatScale = this.inCombat && GAME_SETTINGS.skipBattleAnim ? 3 : 1;
+    const scale = phaseScale * combatScale;
+    this.tweens.timeScale = scale;
+    this.time.timeScale = scale;
+  }
+
   executeCombat(initiator, target, onComplete) {
     this.state = 'ANIMATING';
+    this.inCombat = true;
+    this.applyTimeScale();
     const forecast = calculateCombatForecast(initiator, target, undefined, undefined, this.combatContext());
 
     // Build ordered attack strikes:
@@ -2737,6 +2832,8 @@ class SRPGScene extends Phaser.Scene {
     let stepIdx = 0;
     const runNextStrike = () => {
       if (!initiator.alive || !target.alive || stepIdx >= strikes.length) {
+        this.inCombat = false;
+        this.applyTimeScale();
         this.handlePostCombatExp(initiator, target, onComplete);
         return;
       }
@@ -2815,8 +2912,8 @@ class SRPGScene extends Phaser.Scene {
     const isCrit = rollCrit < stats.crit;
     const finalDmg = isCrit ? stats.dmg * 3 : stats.dmg;
 
-    if (isCrit) {
-      // 必殺は短いカットインを挟んでからダメージを適用する（判定は上で確定済み）
+    if (isCrit && !GAME_SETTINGS.skipBattleAnim) {
+      // 必殺は短いカットインを挟んでからダメージを適用する（判定は上で確定済み）。「戦闘演出を省く」ときは出さない
       this.showCritCutIn(attacker, () => this.applyHit(attacker, defender, finalDmg, isCrit, onDone));
     } else {
       this.applyHit(attacker, defender, finalDmg, isCrit, onDone);
@@ -3090,6 +3187,7 @@ class SRPGScene extends Phaser.Scene {
   // ==========================================================================
   startEnemyPhase() {
     this.phase = 'enemy';
+    this.applyTimeScale();
     this.switchPhaseMusic();
     this.state = 'ENEMY_PHASE';
     this.selectedUnit = null;
@@ -3116,6 +3214,7 @@ class SRPGScene extends Phaser.Scene {
   startPlayerPhase() {
     this.turn += 1;
     this.phase = 'player';
+    this.applyTimeScale();
     this.switchPhaseMusic();
     this.state = 'ANIMATING';
 
@@ -3467,6 +3566,8 @@ class SRPGScene extends Phaser.Scene {
 
   triggerVictory(reasonText) {
     this.state = 'GAME_OVER';
+    this.inCombat = false;
+    this.applyTimeScale();
     // 生存・戦死を問わず味方全員の成長値を次章へ保存する
     this.units.filter(u => u.faction === 'player').forEach(u => {
       CAMPAIGN.roster[u.id] = Object.fromEntries(CARRY_STATS.map(k => [k, u[k]]));
@@ -3482,6 +3583,9 @@ class SRPGScene extends Phaser.Scene {
 
   triggerDefeat(reasonText) {
     this.state = 'GAME_OVER';
+    this.inCombat = false;
+    this.phase = 'player'; // 敵フェイズ中の敗北でも、結果画面は等速で出す
+    this.applyTimeScale();
     // 戦闘BGMを止める。リトライ（scene.restart）で create が走り直し、戦闘BGM は再開する
     this.stopBattleMusic();
     window.sfx.defeat();

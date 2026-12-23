@@ -1,7 +1,7 @@
 // ============================================================================
 // Title / Story Scenes & Campaign State (carry-over between chapters)
 // ============================================================================
-/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS, CAMPAIGN_SAVE */
+/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS, CAMPAIGN_SAVE, GAME_SETTINGS */
 
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
 // 敗北後のやり直しは常に章開始時点の状態から始まる。
@@ -353,6 +353,54 @@ class StoryScene extends Phaser.Scene {
   }
 }
 
+// 遊びやすさの設定（改善案9）。音量（AUDIO_SETTINGS、ADR-0007）と同じく localStorage に保存する
+//   enemySpeed: 敵フェイズの速さ（演出・待ち時間の倍率）。skipBattleAnim: 戦闘演出を省く（必殺カットインなし・演出を速く）
+const GAME_SETTINGS = {
+  key: 'tactics-legion-game-settings',
+  enemySpeeds: [
+    { value: 1, label: '標準' },
+    { value: 2, label: '速い' },
+    { value: 3, label: '最速' }
+  ],
+  enemySpeed: 1,
+  skipBattleAnim: false,
+
+  enemySpeedLabel() {
+    const opt = this.enemySpeeds.find(o => o.value === this.enemySpeed);
+    return opt ? opt.label : this.enemySpeeds[0].label;
+  },
+
+  cycleEnemySpeed() {
+    const i = this.enemySpeeds.findIndex(o => o.value === this.enemySpeed);
+    this.enemySpeed = this.enemySpeeds[(i + 1) % this.enemySpeeds.length].value;
+    this.save();
+  },
+
+  toggleSkipBattleAnim() {
+    this.skipBattleAnim = !this.skipBattleAnim;
+    this.save();
+  },
+
+  save() {
+    try {
+      localStorage.setItem(this.key, JSON.stringify({ enemySpeed: this.enemySpeed, skipBattleAnim: this.skipBattleAnim }));
+    } catch {
+      // localStorage が使えない環境では保存せずに動く
+    }
+  },
+
+  load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(this.key)) || {};
+      if (this.enemySpeeds.some(o => o.value === data.enemySpeed)) this.enemySpeed = data.enemySpeed;
+      if (typeof data.skipBattleAnim === 'boolean') this.skipBattleAnim = data.skipBattleAnim;
+    } catch {
+      // 読み込めないときはデフォルト値のまま
+    }
+  }
+};
+GAME_SETTINGS.load();
+
 const CONFIG_SLIDERS = [
   { key: 'master', label: 'マスター' },
   { key: 'bgm', label: 'BGM' },
@@ -376,8 +424,8 @@ class ConfigScene extends Phaser.Scene {
     const cy = SCREEN_HEIGHT / 2;
     // 全面オーバーレイ（下へのクリックを遮断）
     this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.6).setOrigin(0, 0).setInteractive();
-    createPanel(this, cx - 230, cy - 160, 460, 320);
-    this.add.text(cx, cy - 130, 'コンフィグ', {
+    createPanel(this, cx - 230, cy - 220, 460, 440);
+    this.add.text(cx, cy - 190, 'コンフィグ', {
       fontFamily: UI.serif,
       fontSize: '26px',
       fontStyle: 'bold',
@@ -385,12 +433,38 @@ class ConfigScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     this.dragging = null;
-    this.sliders = CONFIG_SLIDERS.map((def, i) => this.buildSlider(def, cy - 70 + i * 56));
+    this.sliders = CONFIG_SLIDERS.map((def, i) => this.buildSlider(def, cy - 130 + i * 56));
+    // 遊びやすさの設定（改善案9）。押すたびに切り替わる
+    this.buildToggle(cy + 40, '敵フェイズ', () => GAME_SETTINGS.enemySpeedLabel(), () => GAME_SETTINGS.cycleEnemySpeed());
+    this.buildToggle(cy + 92, '戦闘演出', () => (GAME_SETTINGS.skipBattleAnim ? '省く' : '通常'),
+      () => GAME_SETTINGS.toggleSkipBattleAnim());
 
     this.input.on('pointermove', pointer => this.dragTo(pointer));
     this.input.on('pointerup', () => this.endDrag());
     this.input.keyboard.on('keydown-ESC', () => this.close());
-    this.buildCloseButton(cx, cy + 124);
+    this.buildCloseButton(cx, cy + 170);
+  }
+
+  /** ラベル＋現在値のボタン。押すと onPress で値を切り替え、表示を更新する */
+  buildToggle(y, label, valueText, onPress) {
+    this.add.text(SCREEN_WIDTH / 2 - 200, y, label, {
+      fontFamily: UI.serif,
+      fontSize: '18px',
+      fontStyle: 'bold',
+      color: UI.ink
+    }).setOrigin(0, 0.5);
+    const btn = this.add.rectangle(SCREEN_WIDTH / 2 + 30, y, 140, 36, UI.leather, 1).setStrokeStyle(2, UI.gold);
+    const txt = this.add.text(SCREEN_WIDTH / 2 + 30, y, valueText(), {
+      fontFamily: UI.serif,
+      fontSize: '17px',
+      fontStyle: 'bold',
+      color: UI.gilt
+    }).setOrigin(0.5);
+    btn.setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+      window.sfx.select();
+      onPress();
+      txt.setText(valueText());
+    });
   }
 
   buildSlider(def, y) {
