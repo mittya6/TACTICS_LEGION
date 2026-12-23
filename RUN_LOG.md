@@ -586,3 +586,16 @@ TACTICS_LEGION の弱点3つ（物語性がない・1面だけ・マップが小
 - `node tools/balance-sim.js --reach` の被ダメ平均: 第1章 山賊 42〜51% / 第2章 37〜52% / 第3章 38〜57%（調整前は第2章 19〜44%、第3章 16〜48%）。帝国剣兵→ランスは 0 → 3。
 - JSON の妥当性、全章の敵・増援の配置が通行可能マスで重ならないことを確認。
 - `node --check` とコアルールの ESLint（`no-undef` / `no-unused-vars` など）でエラーなし。プロジェクトの `npm run lint`（sonarjs の cognitive-complexity）とブラウザでの通しプレイは未実施（このセッションでは依存パッケージとブラウザを入れていないため）。
+
+## 追記（2026-12-23）: 改善案 4（進行の保存と続きから。ADR-0025）
+
+### 依頼
+- 安田の依頼:「いったん全部修正してみて」（改善案ドキュメントの15件）。SPEC.md で「続きからは不要」と決めていたため、先に ADR-0025 を追加した。
+
+### 実装
+- `src/story.js` に `CAMPAIGN_SAVE`（save / load / clear、localStorage キー `tactics-legion-campaign-save`）を追加。章の開始時（StoryScene の pre）と章クリア時（`triggerVictory`、次の章番号）に引き継ぎ・絆を保存し、全章クリアで消す。
+- タイトル画面に、保存があるときだけ「続きから（第N章）」を出す。
+- `eslint.config.js` の game.js 用グローバルに `CAMPAIGN_SAVE` を追加。SPEC.md の該当行に ADR-0025 への注記を追加。
+
+### 検証
+- `node --check` とコアルールの ESLint でエラーなし。ブラウザでの動作確認（保存→リロード→続きから）は未実施。

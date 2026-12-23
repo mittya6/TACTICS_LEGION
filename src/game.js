@@ -3471,6 +3471,8 @@ class SRPGScene extends Phaser.Scene {
     this.units.filter(u => u.faction === 'player').forEach(u => {
       CAMPAIGN.roster[u.id] = Object.fromEntries(CARRY_STATS.map(k => [k, u[k]]));
     });
+    // 次の章の開始時点として保存しておく（終了会話の途中で閉じても次の章から続けられる。ADR-0025）
+    if (this.stageIndex + 1 < STAGES.length) CAMPAIGN_SAVE.save(this.stageIndex + 1);
     // 戦闘BGMを止め、勝利ジングルを1回鳴らす（音楽 OFF のときは従来の合成音ファンファーレ）
     this.stopBattleMusic();
     if (AUDIO_SETTINGS.bgmVolume() > 0) this.playVictoryJingle();

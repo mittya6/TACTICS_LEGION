@@ -1,7 +1,7 @@
 // ============================================================================
 // Title / Story Scenes & Campaign State (carry-over between chapters)
 // ============================================================================
-/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS */
+/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS, CAMPAIGN_SAVE */
 
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
 // 敗北後のやり直しは常に章開始時点の状態から始まる。
@@ -10,6 +10,42 @@
 const CAMPAIGN = { roster: {}, bonds: {} };
 const DIALOGUE_PORTRAIT_SIZE = 150; // 会話ウィンドウの顔グラ表示サイズ(px)
 const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
+
+// 進行の保存（ADR-0025）。章の開始時と章クリア時に「次に始める章・引き継ぎ・絆」を localStorage に書く。
+// タイトルの「続きから」はその章の開始（章カード→戦闘前会話）から再開する。全章クリアで消す
+const CAMPAIGN_SAVE = {
+  key: 'tactics-legion-campaign-save',
+
+  save(stageIndex) {
+    try {
+      localStorage.setItem(this.key, JSON.stringify({
+        version: 1, stageIndex, roster: CAMPAIGN.roster, bonds: CAMPAIGN.bonds
+      }));
+    } catch {
+      // localStorage が使えない環境では保存せずに動く（続きからは出ない）
+    }
+  },
+
+  /** 保存があれば { stageIndex, roster, bonds }、なければ null。壊れたデータや範囲外の章も null */
+  load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(this.key));
+      const valid = data && data.version === 1 && Number.isInteger(data.stageIndex)
+        && data.stageIndex >= 0 && data.stageIndex < STAGES.length;
+      return valid ? data : null;
+    } catch {
+      return null;
+    }
+  },
+
+  clear() {
+    try {
+      localStorage.removeItem(this.key);
+    } catch {
+      // 何もしない
+    }
+  }
+};
 
 /** Adds a background image scaled to cover the screen. Returns false if the texture failed to load */
 function addCoverImage(scene, key, alpha) {
@@ -71,7 +107,15 @@ class TitleScene extends Phaser.Scene {
       strokeThickness: 4
     }).setOrigin(0.5);
 
-    addTextButton(this, 440, 'はじめから', () => {
+    const saved = CAMPAIGN_SAVE.load();
+    if (saved) {
+      addTextButton(this, 410, `続きから（第${saved.stageIndex + 1}章）`, () => {
+        CAMPAIGN.roster = saved.roster || {};
+        CAMPAIGN.bonds = saved.bonds || {};
+        this.scene.start('StoryScene', { stageIndex: saved.stageIndex, part: 'pre' });
+      });
+    }
+    addTextButton(this, saved ? 476 : 440, 'はじめから', () => {
       CAMPAIGN.roster = {};
       CAMPAIGN.bonds = {};
       this.scene.start('StoryScene', { stageIndex: 0, part: 'pre' });
@@ -142,6 +186,8 @@ class StoryScene extends Phaser.Scene {
     this.lines = STORY.chapters[this.stageIndex][this.part];
     this.lineIndex = 0;
     this.mode = this.part === 'pre' ? 'card' : 'talk'; // 'card' | 'talk' | 'clear'
+    // 章の開始時点を保存する（「はじめから」で第1章に入ったときに古い保存も上書きされる。ADR-0025）
+    if (this.part === 'pre') CAMPAIGN_SAVE.save(this.stageIndex);
   }
 
   preload() {
@@ -286,6 +332,7 @@ class StoryScene extends Phaser.Scene {
 
   showClear() {
     this.mode = 'clear';
+    CAMPAIGN_SAVE.clear(); // 全章クリアしたら「続きから」は出さない
     this.children.removeAll(true);
     this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x0f172a, 1).setOrigin(0, 0);
     this.add.text(SCREEN_WIDTH / 2, 200, 'GAME CLEAR', {

@@ -122,6 +122,7 @@ module.exports = [
         StoryScene: 'readonly',
         CAMPAIGN: 'readonly',
         CARRY_STATS: 'readonly',
+        CAMPAIGN_SAVE: 'readonly',
         ConfigScene: 'readonly',
         AUDIO_SETTINGS: 'readonly',
         UI: 'readonly',
