@@ -2088,6 +2088,10 @@ class SRPGScene extends Phaser.Scene {
     this.keyFocus = (this.keyFocus + delta + n) % n;
     window.sfx.select();
     this.drawKeyFocus();
+    // 作戦会議ではマウスを乗せたときと同じく、選んでいる作戦の開始位置を仮表示する
+    if (this.state === 'PLAN' && !this.isMenuOpen() && this.planOptions[this.keyFocus]) {
+      this.showPlanPreview(this.planOptions[this.keyFocus]);
+    }
   }
 
   /** マップのカーソルを1マス動かす。マウスでホバーしたときと同じく情報パネル・経路の予告を更新し、画面内に収める */
