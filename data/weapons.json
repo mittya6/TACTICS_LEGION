@@ -58,6 +58,22 @@
     "effective": [],
     "desc": "軽量で命中と必殺率が高い天馬騎士向けの槍。"
   },
+  "armorslayer": {
+    "id": "armorslayer",
+    "name": "アーマーキラー",
+    "type": "lance",
+    "icon": "🔱",
+    "mt": 5,
+    "hit": 75,
+    "crit": 0,
+    "minRange": 1,
+    "maxRange": 1,
+    "isMagic": false,
+    "effective": [
+      "armor"
+    ],
+    "desc": "重装の敵を貫く槍。重装に特効！"
+  },
   "iron_axe": {
     "id": "iron_axe",
     "name": "鉄の斧",

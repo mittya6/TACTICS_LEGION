@@ -1,5 +1,5 @@
 // ============================================================================
-// EMBLEM OF PHASER - Main Phaser 3 Tactical SRPG Scene
+// TACTICS LEGION - Main Phaser 3 Tactical SRPG Scene
 // ============================================================================
 
 const INFO_WINDOW_WIDTH = 280;
@@ -34,6 +34,10 @@ const TERRAIN_VARIANTS = {
 const WATER_FRAME_MS = 700;     // 川アニメーションのフレーム切り替え間隔
 // 読み込みに失敗したタイル画像のキー。テクスチャはゲーム全体で共有され、シーン再起動をまたぐのでモジュール変数で持つ
 const failedTerrainImages = new Set();
+// 成長率の既定値（キャラに growths が無いとき。ADR-0026 以前の全員共通の値）
+// 下見モードで作戦ごとの開始位置を示す枠の色（作戦の番号順）
+const PLAN_MARK_COLORS = [0x9ca3af, 0x60a5fa, 0xf59e0b, 0x34d399];
+const DEFAULT_GROWTHS = { maxHp: 0.85, str: 0.65, skl: 0.6, spd: 0.6, def: 0.45, res: 0.4 };
 
 class SRPGScene extends Phaser.Scene {
   constructor() {
@@ -113,6 +117,7 @@ class SRPGScene extends Phaser.Scene {
     [this.uiLayer, this.infoLayer, this.modalLayer, this.menuLayer].forEach(layer => layer.setScrollFactor(0));
     // Build Map
     this.buildMap();
+    this.buildVillages();
 
     // Cursor Box
     this.cursorBox = this.add.rectangle(0, 0, TILE_SIZE - 4, TILE_SIZE - 4);
@@ -142,6 +147,10 @@ class SRPGScene extends Phaser.Scene {
 
     // Input Listeners
     this.setupInputs();
+
+    // ゲーム速度（コンフィグ。ADR-0027）。コンフィグを閉じて resume したときにも掛け直す
+    this.applyGameSpeed();
+    this.events.on('resume', this.applyGameSpeed, this);
 
     // Initial info panel content (select Allen by default for preview)
     const allen = this.units.find(u => u.id === 'allen');
@@ -454,7 +463,8 @@ class SRPGScene extends Phaser.Scene {
     // 前章までの成長値を引き継ぐ。HP全回復・傷薬2個に補充（戦死者も復帰）
     const players = CURRENT_STAGE.playerStarts.map(p => {
       const unit = { ...find(p.id), ...CAMPAIGN.roster[p.id], x: p.x, y: p.y };
-      return { ...unit, hp: unit.maxHp, potions: 2, portrait: p.id };
+      const healUses = unit.heal ? unit.heal.uses : 0;
+      return { ...unit, hp: unit.maxHp, potions: 2, healUses, inventory: [...(unit.inventory || [])], portrait: p.id };
     });
 
     // 同じ template を複数置く場合は連番 id を付けて一意にする
@@ -463,76 +473,92 @@ class SRPGScene extends Phaser.Scene {
     const seq = {};
     const enemies = CURRENT_STAGE.enemies.map(e => {
       seq[e.template] = (seq[e.template] || 0) + 1;
-      const base = find(e.template);
       const id = total[e.template] > 1 ? `${e.template}_${seq[e.template]}` : e.template;
-      return { ...base, id, x: e.x, y: e.y, lv: e.lv ?? base.lv, portrait: e.template };
+      return this.buildEnemy(e, id);
     });
     return [...players, ...enemies];
   }
 
-  spawnInitialUnits() {
-    this.buildStageUnits().forEach(data => {
-      const unit = JSON.parse(JSON.stringify(data));
-      unit.acted = false;
-      unit.alive = true;
-      unit.movedThisAction = false; // 「一直線」の判定用（移動アニメーション開始時に記録）
-      unit.festivalTurn = 0;        // 「お祭り男」が発動するターン（撃破時に現在ターン+1）
-
-      const container = this.add.container(
-        unit.x * TILE_SIZE + TILE_SIZE / 2,
-        unit.y * TILE_SIZE + TILE_SIZE / 2
-      );
-
-      // Faction ring under unit
-      const ringColor = unit.faction === 'player' ? 0x3b82f6 : 0xef4444;
-      const ring = this.add.ellipse(0, 20, 44, 14, ringColor, 0.45);
-      ring.setStrokeStyle(2, unit.faction === 'player' ? 0x93c5fd : 0xfca5a5, 0.9);
-
-      // Ground shadow (container の子なので移動・カメラ追従にそのまま追随する)
-      const shadow = this.add.ellipse(0, 17, 36, 10, 0x000000, 0.4);
-
-      // Animated Character Sprite from 64x64 spritesheet (等倍。足元はフレーム下端の約3px上)
-      const sprite = this.add.sprite(0, SPRITE_OFFSET_Y, unit.spriteKey, 7);
-      sprite.play(`${unit.spriteKey}_idle`);
-
-      // Boss / Lord badge
-      let badge = null;
-      if (unit.isLord || unit.isBoss) {
-        badge = this.add.text(-26, -28, unit.isLord ? '👑' : '💀', {
-          fontSize: '14px'
-        });
-      }
-
-      // HP Bar Background
-      const hpBg = this.add.rectangle(0, 26, 48, 7, 0x0f172a, 0.9);
-      hpBg.setStrokeStyle(1, 0x475569, 1);
-
-      // HP Bar Fill
-      const hpColor = unit.faction === 'player' ? 0x22c55e : 0xf43f5e;
-      const hpFill = this.add.rectangle(-23, 26, 46, 5, hpColor, 1).setOrigin(0, 0.5);
-
-      // HP Text
-      const hpText = this.add.text(24, 16, `${unit.hp}`, {
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#000000',
-        strokeThickness: 3
-      }).setOrigin(1, 0.5);
-
-      container.add([ring, shadow, sprite, hpBg, hpFill, hpText]);
-      if (badge) container.add(badge);
-
-      unit.container = container;
-      unit.sprite = sprite;
-      unit.ring = ring;
-      unit.hpFill = hpFill;
-      unit.hpText = hpText;
-      unit.shownHp = unit.hp; // バー・数字に表示中の HP（unit.hp へ滑らかに追従する。ロジックは unit.hp を使う）
-
-      this.unitLayer.add(container);
-      this.units.push(unit);
+  /** 敵1体のデータを作る。章の enemyBonus と難易度ハードの hardBonus（data/maps.json）を能力値に足す（ADR-0024） */
+  buildEnemy(e, id) {
+    const base = INITIAL_UNITS.find(u => u.id === e.template);
+    const unit = { ...base, id, x: e.x, y: e.y, lv: e.lv ?? base.lv, portrait: e.template };
+    const bonuses = [CURRENT_STAGE.enemyBonus, e.bonus];
+    if (CAMPAIGN.difficulty === 'hard') bonuses.push(HARD_BONUS);
+    bonuses.filter(Boolean).forEach(bonus => {
+      Object.entries(bonus).forEach(([key, value]) => { unit[key] += value; });
     });
+    unit.hp = unit.maxHp;
+    return unit;
+  }
+
+  spawnInitialUnits() {
+    this.buildStageUnits().forEach(data => this.spawnUnit(data));
+  }
+
+  /** ユニット1体をマップに出す（章開始の配置と増援で共通）。作ったユニットを返す */
+  spawnUnit(data) {
+    const unit = JSON.parse(JSON.stringify(data));
+    unit.acted = false;
+    unit.alive = true;
+    unit.movedThisAction = false; // 「一直線」の判定用（移動アニメーション開始時に記録）
+    unit.festivalTurn = 0;        // 「お祭り男」が発動するターン（撃破時に現在ターン+1）
+
+    const container = this.add.container(
+      unit.x * TILE_SIZE + TILE_SIZE / 2,
+      unit.y * TILE_SIZE + TILE_SIZE / 2
+    );
+
+    // Faction ring under unit
+    const ringColor = unit.faction === 'player' ? 0x3b82f6 : 0xef4444;
+    const ring = this.add.ellipse(0, 20, 44, 14, ringColor, 0.45);
+    ring.setStrokeStyle(2, unit.faction === 'player' ? 0x93c5fd : 0xfca5a5, 0.9);
+
+    // Ground shadow (container の子なので移動・カメラ追従にそのまま追随する)
+    const shadow = this.add.ellipse(0, 17, 36, 10, 0x000000, 0.4);
+
+    // Animated Character Sprite from 64x64 spritesheet (等倍。足元はフレーム下端の約3px上)
+    const sprite = this.add.sprite(0, SPRITE_OFFSET_Y, unit.spriteKey, 7);
+    sprite.play(`${unit.spriteKey}_idle`);
+
+    // Boss / Lord badge
+    let badge = null;
+    if (unit.isLord || unit.isBoss) {
+      badge = this.add.text(-26, -28, unit.isLord ? '👑' : '💀', {
+        fontSize: '14px'
+      });
+    }
+
+    // HP Bar Background
+    const hpBg = this.add.rectangle(0, 26, 48, 7, 0x0f172a, 0.9);
+    hpBg.setStrokeStyle(1, 0x475569, 1);
+
+    // HP Bar Fill
+    const hpColor = unit.faction === 'player' ? 0x22c55e : 0xf43f5e;
+    const hpFill = this.add.rectangle(-23, 26, 46, 5, hpColor, 1).setOrigin(0, 0.5);
+
+    // HP Text
+    const hpText = this.add.text(24, 16, `${unit.hp}`, {
+      fontSize: '10px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 3
+    }).setOrigin(1, 0.5);
+
+    container.add([ring, shadow, sprite, hpBg, hpFill, hpText]);
+    if (badge) container.add(badge);
+
+    unit.container = container;
+    unit.sprite = sprite;
+    unit.ring = ring;
+    unit.hpFill = hpFill;
+    unit.hpText = hpText;
+    unit.shownHp = unit.hp; // バー・数字に表示中の HP（unit.hp へ滑らかに追従する。ロジックは unit.hp を使う）
+
+    this.unitLayer.add(container);
+    this.units.push(unit);
+    return unit;
   }
 
   /** HP の「見た目」（バー・数字・情報ウィンドウ）を unit.hp へ滑らかに寄せる。unit.hp 自体は即時に更新済み */
@@ -622,7 +648,7 @@ class SRPGScene extends Phaser.Scene {
     this.state = 'PLAN';
     this.setInfoMode('none');
     const w = 560;
-    const h = 126 + plans.length * 74;
+    const h = 170 + plans.length * 74;
     const cx = Math.floor((SCREEN_WIDTH - w) / 2);
     const cy = Math.floor((SCREEN_HEIGHT - h) / 2);
     const overlay = this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x000000, 0.45)
@@ -636,10 +662,64 @@ class SRPGScene extends Phaser.Scene {
     }).setOrigin(0.5, 0);
     this.modalLayer.add([title, sub]);
     plans.forEach((plan, i) => this.addPlanRow(plan, i, cx + 24, cy + 82 + i * 74, w - 48));
-    const hint = this.add.text(cx + w / 2, cy + h - 26, 'クリック / 1〜3キーで選択　ESC / 右クリックで「いつも通り」', {
+    this.addPlanViewButton(cx + w / 2, cy + h - 62, plans.length + 1);
+    const hint = this.add.text(cx + w / 2, cy + h - 26, `クリック / 数字キーで選択　ESC / 右クリックで「いつも通り」`, {
       fontSize: '12px', color: UI.inkSoft
     }).setOrigin(0.5, 0);
     this.modalLayer.add(hint);
+  }
+
+  /** 作戦会議の「地図を見る」ボタン。会議を閉じてマップと敵を下見できる（ADR-0027） */
+  addPlanViewButton(x, y, keyNo) {
+    const btn = this.add.rectangle(x, y, 260, 30, UI.leather, 1).setStrokeStyle(2, UI.gold, 1)
+      .setInteractive({ useHandCursor: true }).setScrollFactor(0);
+    const label = this.add.text(x, y, `${keyNo}. 🗺 地図を見てから決める`, {
+      fontFamily: UI.serif, fontSize: '14px', fontStyle: 'bold', color: UI.gilt
+    }).setOrigin(0.5);
+    btn.on('pointerdown', (pointer, lx, ly, event) => {
+      if (!pointer.leftButtonDown()) return;
+      event.stopPropagation();
+      window.sfx.select();
+      this.openPlanView();
+    });
+    this.modalLayer.add([btn, label]);
+  }
+
+  /** 下見モード: 作戦会議を閉じ、各作戦の開始位置を番号つきの印で示す。ESC か下のボタンで会議に戻る */
+  openPlanView() {
+    this.modalLayer.removeAll(true);
+    this.state = 'PLAN_VIEW';
+    this.planOptions.forEach((plan, i) => {
+      (plan.starts || []).forEach(start => {
+        const mark = this.add.rectangle(start.x * TILE_SIZE + 4, start.y * TILE_SIZE + 4, TILE_SIZE - 8, TILE_SIZE - 8)
+          .setOrigin(0, 0).setStrokeStyle(3, PLAN_MARK_COLORS[i % PLAN_MARK_COLORS.length], 0.95);
+        const num = this.add.text(start.x * TILE_SIZE + TILE_SIZE - 8, start.y * TILE_SIZE + 6, `${i + 1}`, {
+          fontSize: '13px', fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 3
+        }).setOrigin(1, 0);
+        this.highlightLayer.add([mark, num]);
+      });
+    });
+    const x = SCREEN_WIDTH / 2;
+    const y = SCREEN_HEIGHT - 34;
+    const btn = this.add.rectangle(x, y, 300, 36, UI.leather, 0.96).setStrokeStyle(2, UI.gold, 1)
+      .setInteractive({ useHandCursor: true }).setScrollFactor(0);
+    const label = this.add.text(x, y, '📜 作戦会議に戻る（ESC）', {
+      fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.gilt
+    }).setOrigin(0.5);
+    btn.on('pointerdown', (pointer, lx, ly, event) => {
+      if (!pointer.leftButtonDown()) return;
+      event.stopPropagation();
+      this.closePlanView();
+    });
+    this.modalLayer.add([btn, label]);
+    this.showFloatingTip('枠の数字は作戦ごとの開始位置です', 2600);
+  }
+
+  closePlanView() {
+    window.sfx.cancel();
+    this.clearHighlights();
+    this.modalLayer.removeAll(true);
+    this.openPlanMeeting();
   }
 
   addPlanRow(plan, index, x, y, w) {
@@ -978,19 +1058,20 @@ class SRPGScene extends Phaser.Scene {
 
   openKeyHelpPanel() {
     const lines = [
-      '左クリック: 選択・移動・決定',
+      '左クリック / Enter / Space: 選択・移動・決定',
       '右クリック / ESC: キャンセル（メニューも閉じる）',
-      'ドラッグ: カメラ移動（地図を掴んで引く）',
-      'WASD / 矢印キー: カメラ移動（押している間）',
+      '矢印キー: カーソル移動　数字キー: メニューの項目を選ぶ',
+      'ドラッグ / WASD: カメラ移動（地図を掴んで引く）',
       'マウスホイール: ズーム（カーソル位置を中心に拡大・縮小）',
       'ピンチアウト / ピンチイン: ズーム（スマホ）',
-      '作戦会議: 章開始に3択（ESC / 右クリックで「いつも通り」）',
+      '作戦会議: 章開始に3択。「地図を見てから決める」で下見できる',
+      '村: 味方で訪問するとお礼がもらえる。山賊に先を越されると焼かれる',
       '特性: 人物パネルに表示。条件を満たすと戦闘に効く',
       '絆: 味方と隣接して行動を終えると溜まり、支援会話が開ける',
       '',
       '☰ メニュー: 勝利条件・ターン終了・危険範囲・Config'
     ];
-    this.openTextPanel('キー操作説明', lines, 500, 370);
+    this.openTextPanel('キー操作説明', lines, 520, 400);
   }
 
   /** 画面中央の羊皮紙パネルに見出しと本文を出す。閉じるボタン・外側クリック・ESC・右クリックで閉じる */
@@ -1414,7 +1495,7 @@ class SRPGScene extends Phaser.Scene {
     this.unitHeader.setText(`${factionLabel}${u.name}`);
     this.unitHeader.setColor(u.faction === 'player' ? UI.navy : UI.crimson);
     this.unitSubHeader.setText(
-      `${u.className}   ${u.acted ? '[行動済]' : ''}\nLv.${u.lv}   EXP ${u.exp}/100\n🧪傷薬 ×${u.potions}`
+      `${u.className}   ${u.acted ? '[行動済]' : ''}\nLv.${u.lv}   EXP ${u.exp}/100\n${this.formatItems(u)}`
     );
     this.infoHpFill.setFillStyle(u.faction === 'player' ? 0x2f9e44 : 0xd6336c);
     this.refreshInfoHp(u);
@@ -1432,6 +1513,15 @@ class SRPGScene extends Phaser.Scene {
     this.unitBondText.setText(this.formatBondProgress(u));
     const t = TERRAIN[STAGE_MAP[u.y][u.x]];
     this.unitTerrainText.setText(`足元: ${t.name}  ${this.formatTerrainEffects(t).replace(/ {2}\/ {2}/g, ' ')}`);
+  }
+
+  /** 人物パネルの持ち物行: 傷薬・回復の杖の残り・予備の武器。欄が狭いので、ほかに持ち物があるときは短く書く */
+  formatItems(u) {
+    const extras = [];
+    if (u.heal) extras.push(`✨杖×${u.healUses}`);
+    (u.inventory || []).forEach(id => extras.push(`🎒${WEAPONS[id].name}`));
+    if (extras.length === 0) return `🧪傷薬 ×${u.potions}`;
+    return [`🧪×${u.potions}`, ...extras].join(' ');
   }
 
   /**
@@ -1781,7 +1871,7 @@ class SRPGScene extends Phaser.Scene {
 
       if (this.cursorX !== tx || this.cursorY !== ty) {
         this.updateCursor(tx, ty);
-        if (this.state === 'IDLE' || this.state === 'UNIT_SELECTED' || this.state === 'SELECT_TARGET') {
+        if (['IDLE', 'UNIT_SELECTED', 'SELECT_TARGET', 'PLAN_VIEW'].includes(this.state)) {
           this.updateInfoPanel(tx, ty, true);
         }
         if (this.state === 'UNIT_SELECTED') {
@@ -1848,25 +1938,54 @@ class SRPGScene extends Phaser.Scene {
       this.dragging = false;
     });
 
-    this.cameraKeys = this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT');
+    // WASD はカメラ、矢印キーはカーソル（ADR-0027）
+    this.cameraKeys = this.input.keyboard.addKeys('W,A,S,D');
 
     this.input.keyboard.on('keydown-ESC', () => {
       this.handleCancel();
     });
-    // 支援会話は Enter / Space でも進む。作戦会議は 1〜3 キーでも選べる
-    this.input.keyboard.on('keydown-ENTER', () => {
-      if (this.state === 'BOND_TALK') this.advanceBondTalk();
+    [['UP', 0, -1], ['DOWN', 0, 1], ['LEFT', -1, 0], ['RIGHT', 1, 0]].forEach(([key, dx, dy]) => {
+      this.input.keyboard.on(`keydown-${key}`, () => this.moveCursorBy(dx, dy));
     });
-    this.input.keyboard.on('keydown-SPACE', () => {
-      if (this.state === 'BOND_TALK') this.advanceBondTalk();
+    // Enter / Space: 支援会話を進める・カーソル位置を決定・戦闘予測で戦闘開始
+    this.input.keyboard.on('keydown-ENTER', () => this.handleConfirmKey());
+    this.input.keyboard.on('keydown-SPACE', () => this.handleConfirmKey());
+    // 数字キー: 作戦会議の選択肢・行動メニューのボタン
+    ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'].forEach((key, i) => {
+      this.input.keyboard.on(`keydown-${key}`, () => this.handleNumberKey(i));
     });
-    ['ONE', 'TWO', 'THREE'].forEach((key, i) => {
-      this.input.keyboard.on(`keydown-${key}`, () => {
-        if (this.state === 'PLAN' && this.planOptions && this.planOptions[i]) {
-          this.applyPlan(this.planOptions[i]);
-        }
-      });
-    });
+  }
+
+  /** 矢印キーでカーソルを1マス動かす。選択中は移動経路も出し直す */
+  moveCursorBy(dx, dy) {
+    if (!['IDLE', 'UNIT_SELECTED', 'SELECT_TARGET', 'PLAN_VIEW'].includes(this.state) || this.isMenuOpen()) return;
+    const tx = Phaser.Math.Clamp((this.cursorX ?? 0) + dx, 0, MAP_COLS - 1);
+    const ty = Phaser.Math.Clamp((this.cursorY ?? 0) + dy, 0, MAP_ROWS - 1);
+    this.updateCursor(tx, ty);
+    this.scrollToTile(tx, ty);
+    this.updateInfoPanel(tx, ty, true);
+    if (this.state === 'UNIT_SELECTED') this.drawPathPreview(tx, ty);
+  }
+
+  handleConfirmKey() {
+    if (this.isMenuOpen()) return;
+    if (this.state === 'BOND_TALK') {
+      this.advanceBondTalk();
+    } else if (this.state === 'BATTLE_FORECAST' && this.forecastConfirm) {
+      this.forecastConfirm();
+    } else {
+      this.handleTileClick(this.cursorX, this.cursorY);
+    }
+  }
+
+  handleNumberKey(index) {
+    if (this.isMenuOpen()) return;
+    if (this.state === 'PLAN') {
+      if (this.planOptions && this.planOptions[index]) this.applyPlan(this.planOptions[index]);
+      else if (index === this.planOptions.length) this.openPlanView();
+    } else if (this.state === 'ACTION_MENU' && this.actionButtons && this.actionButtons[index]) {
+      this.actionButtons[index].action();
+    }
   }
 
   /** ズームしてよい状態か。メニュー・行動メニュー・戦闘予測の表示中は、UI とマップの位置関係が崩れるので止める */
@@ -1980,8 +2099,8 @@ class SRPGScene extends Phaser.Scene {
     this.pulseReachTiles(time);
     const k = this.cameraKeys;
     if (!k) return;
-    const dx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
-    const dy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
+    const dx = (k.D.isDown ? 1 : 0) - (k.A.isDown ? 1 : 0);
+    const dy = (k.S.isDown ? 1 : 0) - (k.W.isDown ? 1 : 0);
     if (dx === 0 && dy === 0) return;
     const cam = this.cameras.main;
     const step = CAMERA_KEY_SPEED * delta / 1000 / this.cameraZoom; // 画面上の体感速度を一定に保つ
@@ -2005,6 +2124,10 @@ class SRPGScene extends Phaser.Scene {
     if (this.isMenuOpen()) {
       window.sfx.cancel();
       this.closeMenu();
+      return;
+    }
+    if (this.state === 'PLAN_VIEW') {
+      this.closePlanView();
       return;
     }
     if (this.state === 'PLAN') {
@@ -2290,6 +2413,9 @@ class SRPGScene extends Phaser.Scene {
       });
     }
 
+    // 3a. 村の訪問・回復の杖・武器の持ち替え（ADR-0026）
+    buttons.push(...this.extraActionButtons(unit));
+
     // 3b. Bond talk (支援会話) - 閾値到達済みで未閲覧の隣接味方がいるとき
     this.readyBondPartners(unit).forEach(ally => {
       buttons.push({
@@ -2346,6 +2472,7 @@ class SRPGScene extends Phaser.Scene {
     my = Math.max(8, my);
 
     this.modalLayer.add(createPanel(this, mx, my, menuW, menuH, { alpha: 0.97 }));
+    this.actionButtons = buttons; // 数字キーで選べるようにする（ADR-0027）
 
     buttons.forEach((b, i) => {
       const by = my + pad + i * (btnH + 6);
@@ -2354,7 +2481,7 @@ class SRPGScene extends Phaser.Scene {
       btnBg.setInteractive({ useHandCursor: true });
       btnBg.setScrollFactor(0);
 
-      const txt = this.add.text(mx + menuW / 2, by + btnH / 2, b.label, {
+      const txt = this.add.text(mx + menuW / 2, by + btnH / 2, `${i + 1}. ${b.label}`, {
         fontFamily: UI.serif,
         fontSize: '15px',
         fontStyle: 'bold',
@@ -2405,6 +2532,143 @@ class SRPGScene extends Phaser.Scene {
         this.finishUnitAction(unit);
       }
     });
+  }
+
+  /** コンフィグのゲーム速度を時計とトゥイーンに掛ける（ADR-0027） */
+  applyGameSpeed() {
+    const speed = GAME_SETTINGS.speed;
+    this.time.timeScale = speed;
+    this.tweens.timeScale = speed;
+  }
+
+  // ==========================================================================
+  // 7b. Villages, Healing Staff, Weapon Swap & Reinforcements (ADR-0024, ADR-0026)
+  // ==========================================================================
+  /** 行動メニューに足すボタン: 村の訪問、回復の杖（隣接する負傷した味方ごと）、予備武器への持ち替え */
+  extraActionButtons(unit) {
+    const buttons = [];
+    const village = this.villageAt(unit.x, unit.y);
+    if (village) {
+      buttons.push({ label: '🏠 訪 問', color: 0x7a5a1f, action: () => this.visitVillage(unit, village) });
+    }
+    if (unit.heal && unit.healUses > 0) {
+      this.adjacentAllies(unit).filter(a => a.hp < a.maxHp).forEach(ally => {
+        buttons.push({ label: `✨ 回復：${ally.name}`, color: 0x2f6b4a, action: () => this.healAlly(unit, ally) });
+      });
+    }
+    if ((unit.inventory || []).length > 0) {
+      const next = WEAPONS[unit.inventory[0]];
+      buttons.push({ label: `🔁 持替：${next.name}`, color: 0x4a5a6b, action: () => this.swapWeapon(unit) });
+    }
+    return buttons;
+  }
+
+  /** 第1章の村（data/maps.json の villages）。訪問済み・焼失はバッジの文字で示す */
+  buildVillages() {
+    this.villages = (CURRENT_STAGE.villages || []).map(v => {
+      const badge = this.add.text(v.x * TILE_SIZE + 32, v.y * TILE_SIZE + 4, '', {
+        fontSize: '11px', fontStyle: 'bold', color: '#fff3c4',
+        backgroundColor: 'rgba(60,35,10,0.8)', padding: { x: 3, y: 1 }
+      }).setOrigin(0.5, 0);
+      this.mapLayer.add(badge);
+      const village = { ...v, state: 'open', badge };
+      this.refreshVillageBadge(village);
+      return village;
+    });
+  }
+
+  refreshVillageBadge(village) {
+    const labels = { open: `🏠${village.name}`, visited: '🏠訪問済', razed: '🔥焼失' };
+    village.badge.setText(labels[village.state]);
+  }
+
+  /** まだ訪問も焼き討ちもされていない村を返す */
+  villageAt(x, y) {
+    return (this.villages || []).find(v => v.state === 'open' && v.x === x && v.y === y) || null;
+  }
+
+  visitVillage(unit, village) {
+    window.sfx.heal();
+    this.modalLayer.removeAll(true);
+    this.clearHighlights();
+    village.state = 'visited';
+    this.refreshVillageBadge(village);
+    const note = this.giveVillageReward(unit, village.reward);
+    this.showFloatingTip(`${village.text}${note}`, 2600);
+    this.finishUnitAction(unit);
+  }
+
+  /** 村のお礼を渡す。武器は使える味方（同じ武器種の持ち主。訪問者を優先）の予備に入る。補足の文言を返す */
+  giveVillageReward(unit, reward) {
+    if (reward.type === 'potion') {
+      unit.potions += reward.amount;
+      return '';
+    }
+    const type = WEAPONS[reward.weapon].type;
+    const players = this.units.filter(u => u.alive && u.faction === 'player');
+    const owner = [unit, ...players].find(u => WEAPONS[u.weapon].type === type);
+    if (!owner) return '';
+    owner.inventory.push(reward.weapon);
+    return owner === unit ? '' : `（${owner.name}が受け取った）`;
+  }
+
+  /** 山賊（raider）が届く範囲に村があれば、そこへ行って焼く。焼いたら true */
+  tryRaidVillage(enemy, reachableMap, onDone) {
+    const target = (this.villages || []).find(v => {
+      const node = reachableMap.get(`${v.x},${v.y}`);
+      return v.state === 'open' && node && !node.occupiedByAlly;
+    });
+    if (!target) return false;
+    this.reachableMap = reachableMap;
+    this.moveUnitAlongPath(enemy, target.x, target.y, () => {
+      target.state = 'razed';
+      this.refreshVillageBadge(target);
+      window.sfx.cancel();
+      this.spawnFloatingText(enemy.container.x, enemy.container.y - 30, `${target.name}が焼かれた…`, '#fca5a5');
+      this.time.delayedCall(500, onDone);
+    });
+    return true;
+  }
+
+  /** 回復の杖（data/characters.json の heal）。隣接する味方を回復し、経験値を得る */
+  healAlly(unit, ally) {
+    window.sfx.heal();
+    this.modalLayer.removeAll(true);
+    this.clearHighlights();
+    this.state = 'ANIMATING';
+    unit.healUses -= 1;
+    const amount = Math.min(unit.heal.amount, ally.maxHp - ally.hp);
+    ally.hp += amount;
+    this.updateUnitVisual(ally);
+    this.spawnFloatingText(ally.container.x, ally.container.y - 20, `+${amount} HP!`, '#4ade80');
+    this.time.delayedCall(450, () => {
+      this.grantExp(unit, unit.heal.exp, () => this.finishUnitAction(unit));
+    });
+  }
+
+  /** 予備の武器に持ち替える（行動は消費しない）。射程が変わるので行動メニューを作り直す */
+  swapWeapon(unit) {
+    window.sfx.select();
+    const next = unit.inventory.shift();
+    unit.inventory.push(unit.weapon);
+    unit.weapon = next;
+    this.showFloatingTip(`${WEAPONS[next].name}に持ち替えた`);
+    this.openActionMenu(unit);
+  }
+
+  /** このターンの増援（data/maps.json の reinforcements）を出す。出現マスが埋まっていたら出さない。出した数を返す */
+  spawnReinforcements() {
+    const due = (CURRENT_STAGE.reinforcements || []).filter(r => r.turn === this.turn);
+    let count = 0;
+    due.forEach((r, i) => {
+      if (this.getUnitAt(r.x, r.y)) return;
+      const unit = this.spawnUnit(this.buildEnemy(r, `${r.template}_r${r.turn}_${i}`));
+      unit.acted = true; // 出たターンは動かない
+      this.updateUnitVisual(unit);
+      if (count === 0) this.scrollToTile(r.x, r.y);
+      count++;
+    });
+    return count;
   }
 
   finishUnitAction(unit) {
@@ -2615,9 +2879,8 @@ class SRPGScene extends Phaser.Scene {
       color: UI.cream
     }).setOrigin(0.5);
 
-    startBtn.on('pointerdown', (p, lx, ly, ev) => {
-      if (!p.leftButtonDown()) return;
-      ev.stopPropagation();
+    this.forecastConfirm = () => {
+      this.forecastConfirm = null;
       window.sfx.select();
       this.modalLayer.removeAll(true);
       this.clearHighlights();
@@ -2633,6 +2896,11 @@ class SRPGScene extends Phaser.Scene {
           this.checkAutoEndTurn();
         }
       });
+    };
+    startBtn.on('pointerdown', (p, lx, ly, ev) => {
+      if (!p.leftButtonDown()) return;
+      ev.stopPropagation();
+      this.forecastConfirm();
     });
 
     const backBtn = this.add.rectangle(cx + 230, cy + 297, 165, 42, 0x5b4a3a, 1).setOrigin(0, 0);
@@ -2955,7 +3223,13 @@ class SRPGScene extends Phaser.Scene {
       return;
     }
 
-    const gainedExp = !enemyUnit.alive ? (enemyUnit.isBoss ? 80 : 48) : 24;
+    let gainedExp = 24;
+    if (!enemyUnit.alive) gainedExp = enemyUnit.isBoss ? 80 : 48;
+    this.grantExp(playerUnit, gainedExp, onComplete);
+  }
+
+  /** 経験値を足し、100 を超えたらレベルアップ表示を挟んでから onComplete（戦闘・回復の杖で共通） */
+  grantExp(playerUnit, gainedExp, onComplete) {
     playerUnit.exp += gainedExp;
 
     this.spawnFloatingText(
@@ -2980,15 +3254,12 @@ class SRPGScene extends Phaser.Scene {
   showLevelUpBanner(unit, onComplete) {
     window.sfx.levelUp();
 
-    // Roll Fire Emblem growth rates
-    const gains = {
-      maxHp: Math.random() < 0.85 ? 1 : 0,
-      str: Math.random() < 0.65 ? 1 : 0,
-      skl: Math.random() < 0.60 ? 1 : 0,
-      spd: Math.random() < 0.60 ? 1 : 0,
-      def: Math.random() < 0.45 ? 1 : 0,
-      res: Math.random() < 0.40 ? 1 : 0
-    };
+    // 成長率はキャラごと（data/characters.json の growths。ADR-0026）。無いキャラは従来の共通値
+    const growths = { ...DEFAULT_GROWTHS, ...unit.growths };
+    const gains = {};
+    Object.keys(DEFAULT_GROWTHS).forEach(key => {
+      gains[key] = Math.random() < growths[key] ? 1 : 0;
+    });
     // Ensure at least 2 stats go up
     if (Object.values(gains).reduce((a, b) => a + b, 0) < 2) {
       gains.maxHp = 1;
@@ -3073,6 +3344,7 @@ class SRPGScene extends Phaser.Scene {
     this.phaseText.setColor(PHASE_COLORS.enemy);
 
     this.showPhaseBanner('ENEMY PHASE', '敵軍の行動中…', 0x991b1b, () => {
+      if (this.spawnReinforcements() > 0) this.showFloatingTip('敵の増援が現れた！');
       this.applyStartOfPhaseHealing('enemy', () => {
         this.runEnemyAIQueue();
       });
@@ -3254,12 +3526,15 @@ class SRPGScene extends Phaser.Scene {
     return bonus;
   }
 
-  /** 進軍先の基準にする味方。囮が有効なら囮へ、「金に弱い」は砦・城門の味方へ寄る */
+  /** 進軍先の基準にする味方。囮が有効なら囮へ、山賊は村へ、「金に弱い」は砦・城門の味方へ寄る */
   advanceTargets(enemy, players) {
     if (this.decoy && this.turn <= this.decoy.untilTurn) {
       const decoyUnit = players.find(p => p.id === this.decoy.unitId);
       if (decoyUnit) return [decoyUnit];
     }
+    // 山賊（raider）は焼ける村が残っている間は村へ向かう（ADR-0026）
+    const openVillages = (this.villages || []).filter(v => v.state === 'open');
+    if (enemy.raider && openVillages.length > 0) return openVillages;
     const greed = (enemy.traits || []).find(t => t.id === 'greed');
     if (greed) {
       const onFort = players.filter(p => greed.terrains.includes(STAGE_MAP[p.y][p.x]));
@@ -3292,6 +3567,9 @@ class SRPGScene extends Phaser.Scene {
       onDone();
       return;
     }
+
+    // 0. 山賊は届く村があれば焼きに行く（ADR-0026）
+    if (enemy.raider && this.tryRaidVillage(enemy, reachableMap, onDone)) return;
 
     // 1. Evaluate all (tile, targetPlayer) attack opportunities
     const bestAction = this.findBestEnemyAttackAction(enemy, reachableMap, players);
@@ -3451,6 +3729,18 @@ class SRPGScene extends Phaser.Scene {
     this.showEndGameModal(false, '💀 GAME OVER (敗北)', reasonText);
   }
 
+  /** 勝敗画面の数字: ターン数・生存人数・目標ターン（parTurns。ADR-0025）・難易度 */
+  resultLines(isVictory) {
+    const alive = this.units.filter(u => u.alive && u.faction === 'player').length;
+    const lines = [`クリアターン数: ${this.turn} ターン　生存: ${alive} / 4 名`];
+    const par = CURRENT_STAGE.parTurns;
+    if (isVictory && par) {
+      lines.push(this.turn <= par ? `★ 目標 ${par} ターン以内 達成！` : `目標 ${par} ターン以内（未達成）`);
+    }
+    if (CAMPAIGN.difficulty === 'hard') lines.push('難易度: ハード');
+    return lines.join('\n');
+  }
+
   showEndGameModal(isVictory, titleText, reasonText) {
     this.modalLayer.removeAll(true);
     this.clearHighlights();
@@ -3480,7 +3770,7 @@ class SRPGScene extends Phaser.Scene {
     const stats = this.add.text(
       cx + w / 2,
       cy + 118,
-      `クリアターン数: ${this.turn} ターン\n生存味方ユニット: ${this.units.filter(u => u.alive && u.faction === 'player').length} / 4 名`,
+      this.resultLines(isVictory),
       {
         fontSize: '14px',
         color: UI.navy,
@@ -3552,15 +3842,20 @@ async function loadGameData() {
   TERRAIN = maps.terrain;
   MOVE_TYPE_NAMES = maps.moveTypeNames;
   STAGES = maps.stages;
+  HARD_BONUS = maps.hardBonus || {};
   WEAPONS = weapons;
   CHARACTER_SPRITESHEETS = characters.spritesheets;
   INITIAL_UNITS = characters.units;
   STORY = story;
 }
 
+// コードに直書きしている新しい UI 文言（フォントの先読み用）
+const UI_GLYPH_SAMPLE = '続きからはじめからノーマルハード地図を見てから決める作戦会議に戻る枠の数字は作戦ごとの開始位置です'
+  + '訪問済焼失回復持替増援が現れた目標ターン以内達成未達成難易度ゲーム速度通常速い横向きにすると大きく表示されます';
+
 /** データ JSON に出てくる文字（重複なし）。フォントの unicode-range 分割を先読みするための見本テキスト */
 function collectGlyphSample() {
-  const text = JSON.stringify([STORY, INITIAL_UNITS, TERRAIN, WEAPONS, STAGES.map(st => [st.name, st.objective, st.plans])]);
+  const text = JSON.stringify([STORY, INITIAL_UNITS, TERRAIN, WEAPONS, STAGES.map(st => [st.name, st.objective, st.plans, st.villages]), UI_GLYPH_SAMPLE]);
   return [...new Set(text)].join('');
 }
 
