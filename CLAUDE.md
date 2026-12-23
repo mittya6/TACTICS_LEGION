@@ -17,3 +17,4 @@
 - ESLint を通すこと。`eslint-disable` の追加や complexity 上限の引き上げで回避しない
 - ゲームデータは `data/*.json` に置き、コードへ直書きしない
 - 変更後は `RUN_LOG.md` に作業内容を追記すること
+- TACTICS LEGIONをagent-browserで試すときは、開いた直後・最初のクリックの前に agent-browser eval "AUDIO_SETTINGS.set('master', 0)" を実行して無音にしてから操作して。設定はlocalStorageに残るので、終わったら AUDIO_SETTINGS.set('master', 1) で戻して。
