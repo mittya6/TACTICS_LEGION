@@ -1,7 +1,7 @@
 // ============================================================================
 // Title / Story Scenes & Campaign State (carry-over between chapters)
 // ============================================================================
-/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS, CAMPAIGN_SAVE, GAME_SETTINGS */
+/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS, CAMPAIGN_SAVE, GAME_SETTINGS, CLEAR_RECORDS */
 
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
 // 敗北後のやり直しは常に章開始時点の状態から始まる。
@@ -66,16 +66,39 @@ function addTextButton(scene, y, label, onClick) {
   const btn = scene.add.rectangle(SCREEN_WIDTH / 2, y, 240, 52, UI.leather, 0.95);
   btn.setStrokeStyle(2, UI.gold);
   btn.setInteractive({ useHandCursor: true });
-  btn.on('pointerdown', () => {
+  const run = () => {
     window.sfx.select();
     onClick();
-  });
+  };
+  btn.on('pointerdown', run);
   scene.add.text(SCREEN_WIDTH / 2, y, label, {
     fontFamily: UI.serif,
     fontSize: '20px',
     fontStyle: 'bold',
     color: UI.gilt
   }).setOrigin(0.5);
+  return { btn, run };
+}
+
+/**
+ * ボタンをキーボードで選べるようにする（改善案13）。↑↓で選び、Enter / Space で決定。
+ * 選択中のボタンは白い太枠にする
+ */
+function enableKeyboardButtons(scene, buttons) {
+  let focus = 0;
+  const draw = () => buttons.forEach((b, i) => {
+    if (i === focus) b.btn.setStrokeStyle(4, 0xffffff);
+    else b.btn.setStrokeStyle(2, UI.gold);
+  });
+  const move = delta => {
+    focus = (focus + delta + buttons.length) % buttons.length;
+    draw();
+  };
+  scene.input.keyboard.on('keydown-UP', () => move(-1));
+  scene.input.keyboard.on('keydown-DOWN', () => move(1));
+  scene.input.keyboard.on('keydown-ENTER', () => buttons[focus].run());
+  scene.input.keyboard.on('keydown-SPACE', () => buttons[focus].run());
+  draw();
 }
 
 class TitleScene extends Phaser.Scene {
@@ -109,18 +132,31 @@ class TitleScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     const saved = CAMPAIGN_SAVE.load();
+    const buttons = [];
     if (saved) {
-      addTextButton(this, 410, `続きから（第${saved.stageIndex + 1}章）`, () => {
+      buttons.push(addTextButton(this, 410, `続きから（第${saved.stageIndex + 1}章）`, () => {
         CAMPAIGN.roster = saved.roster || {};
         CAMPAIGN.bonds = saved.bonds || {};
         this.scene.start('StoryScene', { stageIndex: saved.stageIndex, part: 'pre' });
-      });
+      }));
     }
-    addTextButton(this, saved ? 476 : 440, 'はじめから', () => {
+    buttons.push(addTextButton(this, saved ? 476 : 440, 'はじめから', () => {
       CAMPAIGN.roster = {};
       CAMPAIGN.bonds = {};
       this.scene.start('StoryScene', { stageIndex: 0, part: 'pre' });
-    });
+    }));
+    enableKeyboardButtons(this, buttons);
+    const records = CLEAR_RECORDS.summary();
+    if (records) {
+      this.add.text(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 40, `最短クリア（★は目標ターン達成）  ${records}`, {
+        fontFamily: UI.serif,
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color: '#f8fafc',
+        backgroundColor: 'rgba(15,23,42,0.75)',
+        padding: { x: 10, y: 4 }
+      }).setOrigin(0.5);
+    }
     this.setupMusic();
   }
 
@@ -351,8 +387,48 @@ class StoryScene extends Phaser.Scene {
       lineSpacing: 8
     }).setOrigin(0.5);
     addTextButton(this, 410, 'タイトルへ戻る', () => this.scene.start('TitleScene'));
+    this.input.keyboard.once('keydown-ENTER', () => this.scene.start('TitleScene'));
   }
 }
+
+// 章ごとのクリア記録（改善案11、ADR-0028）。最短クリアターンを localStorage に残す。
+// 目標ターン（data/maps.json の parTurns）以内なら★。はじめから・続きからでは消さない（遊び直しの目標にする）
+const CLEAR_RECORDS = {
+  key: 'tactics-legion-clear-records',
+
+  all() {
+    try {
+      return JSON.parse(localStorage.getItem(this.key)) || {};
+    } catch {
+      return {};
+    }
+  },
+
+  /** クリアターンを記録し、{ best, isNewBest } を返す */
+  record(stageId, turns) {
+    const all = this.all();
+    const prev = all[stageId];
+    const isNewBest = !Number.isInteger(prev) || turns < prev;
+    if (isNewBest) all[stageId] = turns;
+    try {
+      localStorage.setItem(this.key, JSON.stringify(all));
+    } catch {
+      // localStorage が使えない環境では記録しない
+    }
+    return { best: isNewBest ? turns : prev, isNewBest };
+  },
+
+  /** タイトルに出す1行（記録がなければ空文字）。例: 第1章 ★5T　第2章 ☆11T　第3章 － */
+  summary() {
+    const all = this.all();
+    if (Object.keys(all).length === 0) return '';
+    return STAGES.map(st => {
+      const best = all[st.id];
+      if (!Number.isInteger(best)) return `第${st.id}章 －`;
+      return `第${st.id}章 ${best <= st.parTurns ? '★' : '☆'}${best}T`;
+    }).join('　');
+  }
+};
 
 // 遊びやすさの設定（改善案9）。音量（AUDIO_SETTINGS、ADR-0007）と同じく localStorage に保存する
 //   enemySpeed: 敵フェイズの速さ（演出・待ち時間の倍率）。skipBattleAnim: 戦闘演出を省く（必殺カットインなし・演出を速く）

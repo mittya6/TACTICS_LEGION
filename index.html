@@ -56,6 +56,24 @@
       overflow: hidden;
       background: #2b2b2b;
     }
+    /* スマホ縦持ちでは 4:3 の盤面が細い帯になるので、下の余白に横向きの案内を出す（改善案12、ADR-0028）。
+       操作の邪魔をしないよう pointer-events: none */
+    #rotate-hint {
+      display: none;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      text-align: center;
+      font-size: 14px;
+      color: #e8dcb8;
+      pointer-events: none;
+    }
+    @media (orientation: portrait) and (max-width: 600px) {
+      #rotate-hint {
+        display: block;
+      }
+    }
     canvas {
       display: block;
       /* ピンチズーム等のタッチジェスチャをブラウザに奪われず、ゲーム側（ADR-0015）で受ける */
@@ -72,6 +90,7 @@
     </div>
   </div>
   <div id="game-container"></div>
+  <div id="rotate-hint">📱 スマホを横向きにすると、盤面が大きく表示されます</div>
 
   <script src="src/sound.js"></script>
   <script src="src/data.js"></script>

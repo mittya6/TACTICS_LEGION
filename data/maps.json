@@ -131,6 +131,7 @@
     {
       "id": 1,
       "name": "辺境の村",
+      "parTurns": 8,
       "bgm": "battle",
       "cols": 20,
       "rows": 15,
@@ -192,6 +193,7 @@
     {
       "id": 2,
       "name": "帝国の影",
+      "parTurns": 9,
       "bgm": "battle2",
       "cols": 22,
       "rows": 16,
@@ -251,6 +253,7 @@
     {
       "id": 3,
       "name": "将軍ガルド",
+      "parTurns": 10,
       "bgm": "battle3",
       "cols": 24,
       "rows": 18,

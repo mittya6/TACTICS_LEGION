@@ -707,13 +707,14 @@ class SRPGScene extends Phaser.Scene {
       fontFamily: UI.serif, fontSize: '14px', fontStyle: 'bold', color: UI.inkSoft
     }).setOrigin(0.5, 0);
     this.modalLayer.add([title, sub]);
-    plans.forEach((plan, i) => this.addPlanRow(plan, i, cx + 24, cy + 82 + i * 74, w - 48));
+    const rows = plans.map((plan, i) => this.addPlanRow(plan, i, cx + 24, cy + 82 + i * 74, w - 48));
     this.addPlanMapButton(cx + w / 2, cy + h - 76);
     const hint = this.add.text(cx + w / 2, cy + h - 50, 'クリック / 1〜3キーで選択　M: 地図を見る\nESC / 右クリックで「いつも通り」', {
       fontSize: '12px', color: UI.inkSoft, align: 'center', lineSpacing: 4
     }).setOrigin(0.5, 0);
     this.modalLayer.add(hint);
     this.showPlanPreview(this.defaultPlan());
+    this.setKeyChoices(rows);
   }
 
   defaultPlan() {
@@ -801,6 +802,7 @@ class SRPGScene extends Phaser.Scene {
       this.applyPlan(plan);
     });
     this.modalLayer.add([row, name, desc]);
+    return { bg: row, run: () => { window.sfx.select(); this.applyPlan(plan); } };
   }
 
   /** 選んだ作戦を反映する: 開始位置の変更・囮の設定。補正は戦闘計算の文脈経由で効く */
@@ -978,7 +980,7 @@ class SRPGScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: PHASE_COLORS.player
     });
-    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD/矢印キー: カメラ移動　ホイール/ピンチ: ズーム', {
+    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD: カメラ　ホイール: ズーム　矢印/Enter: カーソル', {
       fontSize: '12px',
       color: UI.cream,
       backgroundColor: '#2e1d0ecc',
@@ -1004,6 +1006,16 @@ class SRPGScene extends Phaser.Scene {
   closeMenu() {
     this.menuLayer.removeAll(true);
     this.menuMode = null;
+    // メニューを開く前のキーボードの選択肢（行動メニュー等）に戻す（改善案13）
+    this.keyChoices = this.keyChoicesBeforeMenu || [];
+    this.keyChoicesBeforeMenu = null;
+    this.keyFocus = 0;
+    this.drawKeyFocus();
+  }
+
+  /** メニュー・説明パネルを開く直前に、そのときのキーボードの選択肢を退避する */
+  stashKeyChoices() {
+    if (this.menuMode === null) this.keyChoicesBeforeMenu = this.keyChoices;
   }
 
   /** 背後のマップ操作を遮断する全画面ブロッカー。左クリックで閉じる（右クリックはグローバル側が閉じる） */
@@ -1042,6 +1054,7 @@ class SRPGScene extends Phaser.Scene {
   }
 
   openMenu() {
+    this.stashKeyChoices();
     this.menuLayer.removeAll(true);
     this.menuMode = 'menu';
     this.addMenuBlocker();
@@ -1056,7 +1069,8 @@ class SRPGScene extends Phaser.Scene {
     const [bg, frame] = createPanel(this, x, y, w, h, { alpha: 0.97 });
     bg.setInteractive().setScrollFactor(0); // パネル内クリックでブロッカーが閉じないよう受け止める
     this.menuLayer.add([bg, frame]);
-    items.forEach((item, i) => this.addMenuRow(item, x + 14, y + 12 + i * rowH, w - 28, rowH - 6));
+    const rows = items.map((item, i) => this.addMenuRow(item, x + 14, y + 12 + i * rowH, w - 28, rowH - 6));
+    this.setKeyChoices(rows.filter(r => r.enabled));
   }
 
   /** メニュー1行。無効時は灰色にしてクリックしても何も起きない（メニューも閉じない） */
@@ -1078,6 +1092,7 @@ class SRPGScene extends Phaser.Scene {
       if (!pointer.leftButtonDown() || !item.enabled()) return;
       item.run();
     });
+    return { bg: row, run: () => item.run(), enabled };
   }
 
   /** 危険範囲トグル（従来の右上ボタンと同じ処理。メニューは開いたまま、表示を更新する） */
@@ -1113,6 +1128,7 @@ class SRPGScene extends Phaser.Scene {
     }
     if (GATE_POS) lines.push('・アレンが城門（王城の門）に到達して制圧する');
     lines.push('・敵軍をすべて撃破する');
+    if (CURRENT_STAGE.parTurns) lines.push(`（目標: ${CURRENT_STAGE.parTurns} ターン以内のクリアで★）`);
     if (this.villages.length > 0) {
       lines.push('', '【村】', '・味方が村で「訪問」すると傷薬や武器がもらえる', '・山賊が先に着くと村は壊される');
     }
@@ -1129,8 +1145,10 @@ class SRPGScene extends Phaser.Scene {
     const lines = [
       '左クリック: 選択・移動・決定',
       '右クリック / ESC: キャンセル（メニューも閉じる）',
-      'ドラッグ: カメラ移動（地図を掴んで引く）',
-      'WASD / 矢印キー: カメラ移動（押している間）',
+      '矢印キー: カーソル移動（メニューが出ているときは項目を選ぶ）',
+      'Enter / Space: 決定（カーソルの位置をクリックしたのと同じ）',
+      'Q: ☰ メニューの開閉',
+      'ドラッグ / WASD: カメラ移動',
       'マウスホイール: ズーム（カーソル位置を中心に拡大・縮小）',
       'ピンチアウト / ピンチイン: ズーム（スマホ）',
       '作戦会議: 章開始に3択（ESC / 右クリックで「いつも通り」、M で地図を見る）',
@@ -1139,13 +1157,15 @@ class SRPGScene extends Phaser.Scene {
       '',
       '☰ メニュー: 勝利条件・ターン終了・危険範囲・Config'
     ];
-    this.openTextPanel('キー操作説明', lines, 500, 370);
+    this.openTextPanel('キー操作説明', lines, 540, 470);
   }
 
   /** 画面中央の羊皮紙パネルに見出しと本文を出す。閉じるボタン・外側クリック・ESC・右クリックで閉じる */
   openTextPanel(title, lines, w, h) {
+    this.stashKeyChoices();
     this.menuLayer.removeAll(true);
     this.menuMode = 'panel';
+    this.keyChoices = [];
     this.addMenuBlocker();
     window.sfx.select();
     const x = (SCREEN_WIDTH - w) / 2;
@@ -1997,18 +2017,16 @@ class SRPGScene extends Phaser.Scene {
       this.dragging = false;
     });
 
-    this.cameraKeys = this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT');
+    // カメラ移動は WASD だけ。矢印キーはカーソル（とメニューの選択）に使う（改善案13、ADR-0028）
+    this.cameraKeys = this.input.keyboard.addKeys('W,A,S,D');
+    this.setupKeyboardPlay();
 
     this.input.keyboard.on('keydown-ESC', () => {
       this.handleCancel();
     });
     // 支援会話は Enter / Space でも進む。作戦会議は 1〜3 キーでも選べる
-    this.input.keyboard.on('keydown-ENTER', () => {
-      if (this.state === 'BOND_TALK') this.advanceBondTalk();
-    });
-    this.input.keyboard.on('keydown-SPACE', () => {
-      if (this.state === 'BOND_TALK') this.advanceBondTalk();
-    });
+    this.input.keyboard.on('keydown-ENTER', () => this.confirmByKey());
+    this.input.keyboard.on('keydown-SPACE', () => this.confirmByKey());
     this.input.keyboard.on('keydown-M', () => {
       if (this.state === 'PLAN') this.openPlanMapView();
       else if (this.state === 'PLAN_VIEW') this.closePlanMapView();
@@ -2020,6 +2038,80 @@ class SRPGScene extends Phaser.Scene {
         }
       });
     });
+  }
+
+  // ==========================================================================
+  // 6b. キーボード操作（改善案13、ADR-0028）
+  //   矢印キー: メニュー・選択肢が出ていればその中で選ぶ、なければマップのカーソルを1マス動かす
+  //   Enter / Space: 選択肢を決定、なければカーソル位置をクリックしたのと同じ
+  //   Q: ☰ メニューの開閉
+  // ==========================================================================
+  setupKeyboardPlay() {
+    this.keyChoices = [];
+    this.keyFocus = 0;
+    const arrows = { UP: [0, -1], DOWN: [0, 1], LEFT: [-1, 0], RIGHT: [1, 0] };
+    Object.entries(arrows).forEach(([key, [dx, dy]]) => {
+      this.input.keyboard.on(`keydown-${key}`, () => {
+        if (this.activeKeyChoices().length > 0) this.moveKeyFocus(dx + dy);
+        else this.moveCursorByKey(dx, dy);
+      });
+    });
+    this.input.keyboard.on('keydown-Q', () => {
+      if (this.menuMode) this.closeMenu();
+      else if (this.state !== 'GAME_OVER') this.openMenu();
+    });
+  }
+
+  /**
+   * キーボードで選べる選択肢を登録する（行動メニュー・戦闘予測・作戦会議・☰ メニュー・結果画面）。
+   * 各要素は { bg: 枠の矩形, run: 決定時の処理 }。矩形が破棄されたら自動的に無効になる
+   */
+  setKeyChoices(choices) {
+    this.keyChoices = choices;
+    this.keyFocus = 0;
+    this.drawKeyFocus();
+  }
+
+  activeKeyChoices() {
+    return (this.keyChoices || []).filter(c => c.bg.active);
+  }
+
+  drawKeyFocus() {
+    this.activeKeyChoices().forEach((c, i) => {
+      if (i === this.keyFocus) c.bg.setStrokeStyle(4, 0xffffff, 1);
+      else c.bg.setStrokeStyle(2, UI.gold, 1);
+    });
+  }
+
+  moveKeyFocus(delta) {
+    const n = this.activeKeyChoices().length;
+    this.keyFocus = (this.keyFocus + delta + n) % n;
+    window.sfx.select();
+    this.drawKeyFocus();
+  }
+
+  /** マップのカーソルを1マス動かす。マウスでホバーしたときと同じく情報パネル・経路の予告を更新し、画面内に収める */
+  moveCursorByKey(dx, dy) {
+    if (!['IDLE', 'UNIT_SELECTED', 'SELECT_TARGET', 'PLAN_VIEW'].includes(this.state) || this.isMenuOpen()) return;
+    const tx = Phaser.Math.Clamp(this.cursorX + dx, 0, MAP_COLS - 1);
+    const ty = Phaser.Math.Clamp(this.cursorY + dy, 0, MAP_ROWS - 1);
+    this.updateCursor(tx, ty);
+    this.scrollToTile(tx, ty);
+    this.updateInfoPanel(tx, ty, true);
+    if (this.state === 'UNIT_SELECTED') this.drawPathPreview(tx, ty);
+  }
+
+  confirmByKey() {
+    if (this.state === 'BOND_TALK') {
+      this.advanceBondTalk();
+      return;
+    }
+    const choices = this.activeKeyChoices();
+    if (choices.length > 0) {
+      choices[Math.min(this.keyFocus, choices.length - 1)].run();
+      return;
+    }
+    if (!this.isMenuOpen()) this.handleTileClick(this.cursorX, this.cursorY);
   }
 
   /** ズームしてよい状態か。メニュー・行動メニュー・戦闘予測の表示中は、UI とマップの位置関係が崩れるので止める */
@@ -2133,8 +2225,8 @@ class SRPGScene extends Phaser.Scene {
     this.pulseReachTiles(time);
     const k = this.cameraKeys;
     if (!k) return;
-    const dx = (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0);
-    const dy = (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0);
+    const dx = (k.D.isDown ? 1 : 0) - (k.A.isDown ? 1 : 0);
+    const dy = (k.S.isDown ? 1 : 0) - (k.W.isDown ? 1 : 0);
     if (dx === 0 && dy === 0) return;
     const cam = this.cameras.main;
     const step = CAMERA_KEY_SPEED * delta / 1000 / this.cameraZoom; // 画面上の体感速度を一定に保つ
@@ -2529,7 +2621,9 @@ class SRPGScene extends Phaser.Scene {
       });
 
       this.modalLayer.add([btnBg, txt]);
+      b.bg = btnBg;
     });
+    this.setKeyChoices(buttons.map(b => ({ bg: b.bg, run: b.action })));
   }
 
   // ==========================================================================
@@ -2889,9 +2983,7 @@ class SRPGScene extends Phaser.Scene {
       color: UI.cream
     }).setOrigin(0.5);
 
-    startBtn.on('pointerdown', (p, lx, ly, ev) => {
-      if (!p.leftButtonDown()) return;
-      ev.stopPropagation();
+    const startCombat = () => {
       window.sfx.select();
       this.modalLayer.removeAll(true);
       this.clearHighlights();
@@ -2907,6 +2999,11 @@ class SRPGScene extends Phaser.Scene {
           this.checkAutoEndTurn();
         }
       });
+    };
+    startBtn.on('pointerdown', (p, lx, ly, ev) => {
+      if (!p.leftButtonDown()) return;
+      ev.stopPropagation();
+      startCombat();
     });
 
     const backBtn = this.add.rectangle(cx + 230, cy + 297, 165, 42, 0x5b4a3a, 1).setOrigin(0, 0);
@@ -2920,14 +3017,18 @@ class SRPGScene extends Phaser.Scene {
       color: UI.cream
     }).setOrigin(0.5);
 
+    const goBack = () => {
+      window.sfx.cancel();
+      this.openActionMenu(attacker);
+    };
     backBtn.on('pointerdown', (p, lx, ly, ev) => {
       if (!p.leftButtonDown()) return;
       ev.stopPropagation();
-      window.sfx.cancel();
-      this.openActionMenu(attacker);
+      goBack();
     });
 
     this.modalLayer.add([startBtn, startLbl, backBtn, backLbl]);
+    this.setKeyChoices([{ bg: startBtn, run: startCombat }, { bg: backBtn, run: goBack }]);
   }
 
   // ==========================================================================
@@ -3748,6 +3849,14 @@ class SRPGScene extends Phaser.Scene {
     this.showEndGameModal(false, '💀 GAME OVER (敗北)', reasonText);
   }
 
+  /** 勝利時のクリアターン評価（改善案11）。記録を更新し、目標ターン達成なら★を付ける */
+  parResultText() {
+    const par = CURRENT_STAGE.parTurns;
+    const { best, isNewBest } = CLEAR_RECORDS.record(CURRENT_STAGE.id, this.turn);
+    const mark = this.turn <= par ? `★目標${par}ターン以内 達成！` : `目標${par}ターン以内 は未達成`;
+    return `\n${mark}　${isNewBest ? '最短記録 更新！' : `最短記録 ${best} ターン`}`;
+  }
+
   showEndGameModal(isVictory, titleText, reasonText) {
     this.modalLayer.removeAll(true);
     this.clearHighlights();
@@ -3776,8 +3885,8 @@ class SRPGScene extends Phaser.Scene {
 
     const stats = this.add.text(
       cx + w / 2,
-      cy + 118,
-      `クリアターン数: ${this.turn} ターン\n生存味方ユニット: ${this.units.filter(u => u.alive && u.faction === 'player').length} / 4 名`,
+      cy + 112,
+      `クリアターン数: ${this.turn} ターン${isVictory ? this.parResultText() : ''}\n生存味方ユニット: ${this.units.filter(u => u.alive && u.faction === 'player').length} / 4 名`,
       {
         fontSize: '14px',
         color: UI.navy,
@@ -3801,13 +3910,15 @@ class SRPGScene extends Phaser.Scene {
       color: UI.gilt
     }).setOrigin(0.5);
 
-    retryBtn.on('pointerdown', () => {
+    const proceed = () => {
       window.sfx.select();
       if (isVictory) this.scene.start('StoryScene', { stageIndex: this.stageIndex, part: 'post' });
       else this.scene.restart({ stageIndex: this.stageIndex });
-    });
+    };
+    retryBtn.on('pointerdown', proceed);
 
     this.modalLayer.add([overlay, ...panel, title, sub, stats, retryBtn, retryLbl]);
+    this.setKeyChoices([{ bg: retryBtn, run: proceed }]);
   }
 }
 
