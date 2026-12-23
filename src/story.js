@@ -1,15 +1,82 @@
 // ============================================================================
 // Title / Story Scenes & Campaign State (carry-over between chapters)
 // ============================================================================
-/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS */
+/* exported TitleScene, StoryScene, ConfigScene, CAMPAIGN, CARRY_STATS, GAME_SETTINGS */
 
 // 章をまたいで引き継ぐ味方の成長値（id -> {lv, exp, maxHp, ...}）。章クリア時にだけ更新するので、
 // 敗北後のやり直しは常に章開始時点の状態から始まる。
 // bonds は絆ポイントと支援会話の閲覧済み（"allen+lance" -> {points, viewed}。ADR-0022）。
 // こちらは溜まった時点で更新し、敗北リトライでも巻き戻さない
-const CAMPAIGN = { roster: {}, bonds: {} };
+// difficulty は 'normal' | 'hard'（ADR-0025）
+const CAMPAIGN = { roster: {}, bonds: {}, difficulty: 'normal' };
 const DIALOGUE_PORTRAIT_SIZE = 150; // 会話ウィンドウの顔グラ表示サイズ(px)
-const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res'];
+// weapon / inventory は村で手に入れた武器の持ち越し用（ADR-0026）
+const CARRY_STATS = ['lv', 'exp', 'maxHp', 'str', 'skl', 'spd', 'def', 'res', 'weapon', 'inventory'];
+
+// 進行の保存（ADR-0025）。章の開始（戦闘前の会話に入るとき）に、その章番号と引き継ぎ状態を保存する
+const SAVE_KEY = 'tactics-legion-save';
+
+function saveCampaign(stageIndex) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ stageIndex, ...CAMPAIGN }));
+  } catch {
+    // localStorage が使えない環境では保存せずに動く
+  }
+}
+
+function loadSave() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE_KEY));
+    return data && Number.isInteger(data.stageIndex) && data.stageIndex < STAGES.length ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // 何もしない
+  }
+}
+
+function startNewCampaign(scene, difficulty) {
+  CAMPAIGN.roster = {};
+  CAMPAIGN.bonds = {};
+  CAMPAIGN.difficulty = difficulty;
+  scene.scene.start('StoryScene', { stageIndex: 0, part: 'pre' });
+}
+
+function continueCampaign(scene, save) {
+  CAMPAIGN.roster = save.roster || {};
+  CAMPAIGN.bonds = save.bonds || {};
+  CAMPAIGN.difficulty = save.difficulty || 'normal';
+  scene.scene.start('StoryScene', { stageIndex: save.stageIndex, part: 'pre' });
+}
+
+// ゲーム速度（コンフィグ。ADR-0027）。1 = 通常、2 = 速い。localStorage に保存する
+const GAME_SETTINGS_KEY = 'tactics-legion-game-settings';
+const GAME_SETTINGS = {
+  speed: 1,
+  set(speed) {
+    this.speed = speed;
+    try {
+      localStorage.setItem(GAME_SETTINGS_KEY, JSON.stringify({ speed }));
+    } catch {
+      // 保存できなくても動く
+    }
+  },
+  load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(GAME_SETTINGS_KEY));
+      if (data && (data.speed === 1 || data.speed === 2)) this.speed = data.speed;
+    } catch {
+      // 既定値のまま
+    }
+  }
+};
+GAME_SETTINGS.load();
 
 /** Adds a background image scaled to cover the screen. Returns false if the texture failed to load */
 function addCoverImage(scene, key, alpha) {
@@ -25,8 +92,8 @@ function loadOptionalImage(scene, key, path) {
   scene.load.image(key, path);
 }
 
-function addTextButton(scene, y, label, onClick) {
-  const btn = scene.add.rectangle(SCREEN_WIDTH / 2, y, 240, 52, UI.leather, 0.95);
+function addTextButton(scene, y, label, onClick, width = 240) {
+  const btn = scene.add.rectangle(SCREEN_WIDTH / 2, y, width, 52, UI.leather, 0.95);
   btn.setStrokeStyle(2, UI.gold);
   btn.setInteractive({ useHandCursor: true });
   btn.on('pointerdown', () => {
@@ -54,7 +121,7 @@ class TitleScene extends Phaser.Scene {
   create() {
     this.cameras.main.setBackgroundColor('#0f172a');
     addCoverImage(this, 'title_keyvisual', 1);
-    this.add.text(SCREEN_WIDTH / 2, 150, 'EMBLEM OF PHASER', {
+    this.add.text(SCREEN_WIDTH / 2, 150, 'TACTICS LEGION', {
       fontFamily: UI.serif,
       fontSize: '48px',
       fontStyle: 'bold',
@@ -71,11 +138,7 @@ class TitleScene extends Phaser.Scene {
       strokeThickness: 4
     }).setOrigin(0.5);
 
-    addTextButton(this, 440, 'はじめから', () => {
-      CAMPAIGN.roster = {};
-      CAMPAIGN.bonds = {};
-      this.scene.start('StoryScene', { stageIndex: 0, part: 'pre' });
-    });
+    this.addMenuButtons();
     this.setupMusic();
   }
 
@@ -95,6 +158,24 @@ class TitleScene extends Phaser.Scene {
         this.music.destroy();
       }
       this.music = null;
+    });
+  }
+
+  /** 続きから（保存があるとき）・はじめから（ノーマル／ハード）。Enter キーは一番上のボタン（ADR-0025 / ADR-0027） */
+  addMenuButtons() {
+    const save = loadSave();
+    const items = [];
+    if (save) {
+      const label = `続きから（第${save.stageIndex + 1}章${save.difficulty === 'hard' ? '・ハード' : ''}）`;
+      items.push({ label, run: () => continueCampaign(this, save) });
+    }
+    items.push({ label: 'はじめから（ノーマル）', run: () => startNewCampaign(this, 'normal') });
+    items.push({ label: 'はじめから（ハード）', run: () => startNewCampaign(this, 'hard') });
+    const top = 520 - items.length * 62;
+    items.forEach((item, i) => addTextButton(this, top + i * 62, item.label, item.run, 320));
+    this.input.keyboard.once('keydown-ENTER', () => {
+      window.sfx.select();
+      items[0].run();
     });
   }
 
@@ -142,6 +223,7 @@ class StoryScene extends Phaser.Scene {
     this.lines = STORY.chapters[this.stageIndex][this.part];
     this.lineIndex = 0;
     this.mode = this.part === 'pre' ? 'card' : 'talk'; // 'card' | 'talk' | 'clear'
+    if (this.part === 'pre') saveCampaign(this.stageIndex);
   }
 
   preload() {
@@ -286,6 +368,7 @@ class StoryScene extends Phaser.Scene {
 
   showClear() {
     this.mode = 'clear';
+    clearSave(); // 全章クリアしたら「続きから」は消す
     this.children.removeAll(true);
     this.add.rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0x0f172a, 1).setOrigin(0, 0);
     this.add.text(SCREEN_WIDTH / 2, 200, 'GAME CLEAR', {
@@ -343,7 +426,34 @@ class ConfigScene extends Phaser.Scene {
     this.input.on('pointermove', pointer => this.dragTo(pointer));
     this.input.on('pointerup', () => this.endDrag());
     this.input.keyboard.on('keydown-ESC', () => this.close());
+    this.buildSpeedToggle(cy + 74);
     this.buildCloseButton(cx, cy + 124);
+  }
+
+  /** ゲーム速度の切り替え（通常 / 速い。ADR-0027）。戦闘シーンは resume 時に反映する */
+  buildSpeedToggle(y) {
+    this.add.text(SCREEN_WIDTH / 2 - 200, y, 'ゲーム速度', {
+      fontFamily: UI.serif,
+      fontSize: '18px',
+      fontStyle: 'bold',
+      color: UI.ink
+    }).setOrigin(0, 0.5);
+    const options = [{ speed: 1, label: '通常' }, { speed: 2, label: '速い' }];
+    const buttons = options.map((opt, i) => {
+      const x = SCREEN_WIDTH / 2 - 30 + i * 120;
+      const bg = this.add.rectangle(x, y, 100, 32, UI.leather, 1).setStrokeStyle(2, UI.gold)
+        .setInteractive({ useHandCursor: true });
+      this.add.text(x, y, opt.label, { fontFamily: UI.serif, fontSize: '16px', fontStyle: 'bold', color: UI.gilt })
+        .setOrigin(0.5);
+      bg.on('pointerdown', () => {
+        window.sfx.select();
+        GAME_SETTINGS.set(opt.speed);
+        refresh();
+      });
+      return { bg, opt };
+    });
+    const refresh = () => buttons.forEach(b => b.bg.setAlpha(b.opt.speed === GAME_SETTINGS.speed ? 1 : 0.45));
+    refresh();
   }
 
   buildSlider(def, y) {

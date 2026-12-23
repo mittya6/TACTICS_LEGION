@@ -1,28 +1,45 @@
 // バランス確認用シミュレーション。data/*.json を読み、主要マッチアップの表を出す。
-// 使い方: node tools/balance-sim.js [--reach]
+// 使い方: node tools/balance-sim.js [--reach] [--stage=N] [--hard]
 //   前提: 地形補正なし・両者命中・三すくみ込み・必殺なし。計算式は src/data.js と同じ。
 //   --reach: 味方に「3章到達想定ステータス」（初期値 + 2レベル分の期待成長を四捨五入）を適用する。
+//            成長率は characters.json の各キャラの growths（無ければ下の GROWTH）。
+//   --stage=N: 敵に第N章の enemyBonus（maps.json）を上乗せする。--hard: さらに hardBonus を上乗せする。
 const fs = require('fs');
 const path = require('path');
 const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', f), 'utf8'));
 const WEAPONS = load('weapons.json');
 const UNITS = load('characters.json').units;
-const STAGES = load('maps.json').stages;
+const MAPS = load('maps.json');
+const STAGES = MAPS.stages;
 
 const GROWTH = { maxHp: 0.85, str: 0.65, skl: 0.6, spd: 0.6, def: 0.45, res: 0.4 };
 const LEVELS = 2;
 const reach = process.argv.includes('--reach');
+const hard = process.argv.includes('--hard');
+const stageArg = process.argv.find((a) => a.startsWith('--stage='));
+const stageNo = stageArg ? Number(stageArg.split('=')[1]) : 0;
 
 function withGrowth(u) {
   const c = { ...u };
   if (reach && u.faction === 'player') {
-    for (const k of Object.keys(GROWTH)) c[k] += Math.round(GROWTH[k] * LEVELS);
+    const growths = u.growths || GROWTH;
+    for (const k of Object.keys(GROWTH)) c[k] += Math.round((growths[k] ?? GROWTH[k]) * LEVELS);
     c.hp = c.maxHp;
   }
   return c;
 }
 const players = UNITS.filter((u) => u.faction === 'player').map(withGrowth);
-const enemies = UNITS.filter((u) => u.faction === 'enemy');
+// 章の上乗せ（src/game.js の buildStageUnits と同じ足し方）
+function withBonus(u) {
+  const c = { ...u };
+  const bonuses = [];
+  if (stageNo > 0 && STAGES[stageNo - 1].enemyBonus) bonuses.push(STAGES[stageNo - 1].enemyBonus);
+  if (hard && MAPS.hardBonus) bonuses.push(MAPS.hardBonus);
+  for (const b of bonuses) for (const [k, v] of Object.entries(b)) c[k] += v;
+  c.hp = c.maxHp;
+  return c;
+}
+const enemies = UNITS.filter((u) => u.faction === 'enemy').map(withBonus);
 
 const BEATS = { sword: 'axe', axe: 'lance', lance: 'sword' };
 function triangle(a, d) {
@@ -52,7 +69,7 @@ function row(p, e) {
   return `${pad(p.name, 6)} vs ${pad(e.name, 8)} 与 ${pad(`${a.dmg}x${a.n}=${out}`, 8)}(${pad(Math.round((out / e.maxHp) * 100) + '%', 4)}) 撃破${rounds}R  被 ${pad(`${b.dmg}x${b.n}=${taken}`, 8)}(自HP${p.maxHp}の${Math.round((taken / p.maxHp) * 100)}%)${a.eff ? ' [特効]' : ''}`;
 }
 
-console.log(`=== 味方×敵テンプレート ${reach ? '(3章到達想定ステータス)' : '(初期ステータス)'} ===`);
+console.log(`=== 味方×敵テンプレート ${reach ? '(3章到達想定ステータス)' : '(初期ステータス)'}${stageNo ? ` 敵=第${stageNo}章の上乗せ` : ''}${hard ? '+ハード' : ''} ===`);
 for (const p of players) {
   console.log(`-- ${p.name} HP${p.maxHp} STR${p.str} SKL${p.skl} SPD${p.spd} DEF${p.def} RES${p.res}`);
   for (const e of enemies) console.log('  ' + row(p, e));

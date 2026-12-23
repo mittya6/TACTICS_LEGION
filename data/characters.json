@@ -78,7 +78,8 @@
         { "id": "adversity", "name": "逆境に強い", "desc": "HP半分以下で命中・回避+10", "hit": 10, "avo": 10 },
         { "id": "protector", "name": "人を放っておけない", "desc": "味方隣接時 自分回避-5 味方回避+10", "selfAvo": -5, "allyAvo": 10 }
       ],
-      "quote": "「みんな、行くぞ！ガルド将軍を討ち、王城の門を奪還するんだ！」"
+      "quote": "「みんな、行くぞ！この辺境は、俺たちの手で守り抜くんだ！」",
+      "growths": { "maxHp": 0.8, "str": 0.5, "skl": 0.6, "spd": 0.55, "def": 0.4, "res": 0.35 }
     },
     {
       "id": "lance",
@@ -106,7 +107,8 @@
         { "id": "festival", "name": "お祭り男", "desc": "倒した次のターン 攻撃+2 命中+10", "atk": 2, "hit": 10 },
         { "id": "straight", "name": "一直線", "desc": "移動せず攻撃すると命中-10", "hit": -10 }
       ],
-      "quote": "「我が槍と愛馬で前線を切り開きます。剣士は私にお任せを！」"
+      "quote": "「我が槍と愛馬で前線を切り開きます。剣士は私にお任せを！」",
+      "growths": { "maxHp": 0.9, "str": 0.6, "skl": 0.45, "spd": 0.4, "def": 0.55, "res": 0.2 }
     },
     {
       "id": "celia",
@@ -134,7 +136,8 @@
         { "id": "high_eye", "name": "高所の目", "desc": "森・山の上から攻撃で命中+10", "hit": 10, "terrains": [1, 2] },
         { "id": "bow_fear", "name": "弓が怖い", "desc": "弓兵が2マス以内で回避-10", "avo": -10, "range": 2 }
       ],
-      "quote": "「川も山も飛び越えられます！…でも弓兵には気をつけないと」"
+      "quote": "「川も山も飛び越えられます！…でも弓兵には気をつけないと」",
+      "growths": { "maxHp": 0.7, "str": 0.45, "skl": 0.6, "spd": 0.75, "def": 0.3, "res": 0.5 }
     },
     {
       "id": "lina",
@@ -162,7 +165,9 @@
         { "id": "moodmaker", "name": "ムードメーカー", "desc": "周囲2マスの味方の命中+5", "hit": 5, "range": 2 },
         { "id": "coward", "name": "臆病", "desc": "敵と隣接していると命中-15", "hit": -15 }
       ],
-      "quote": "「堅い鎧を着た敵には、私の炎魔法（ファイアー）が効くわよ！」"
+      "quote": "「堅い鎧を着た敵には、私の炎魔法（ファイアー）が効くわよ！」",
+      "growths": { "maxHp": 0.6, "str": 0.65, "skl": 0.55, "spd": 0.5, "def": 0.2, "res": 0.55 },
+      "heal": { "name": "癒しの杖", "amount": 10, "uses": 3, "exp": 16 }
     },
     {
       "id": "brigand_1",
@@ -170,6 +175,7 @@
       "className": "アクスファイター",
       "faction": "enemy",
       "aiType": "aggressive",
+      "raider": true,
       "moveType": "infantry",
       "spriteKey": "enemy_axe",
       "x": 4,

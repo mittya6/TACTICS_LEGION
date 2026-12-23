@@ -1,7 +1,7 @@
 // ============================================================================
 // Game Data: Terrain, Weapons, Units, Map Layout & Combat Formulas
 // ============================================================================
-/* exported TILE_SIZE, SCREEN_WIDTH, SCREEN_HEIGHT, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, TERRAIN, STAGES, CURRENT_STAGE, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, STORY, getWeaponTriangle, computeOneSideStats, calculateCombatForecast, setStage, bondPairKey */
+/* exported TILE_SIZE, SCREEN_WIDTH, SCREEN_HEIGHT, MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT, TERRAIN, STAGES, HARD_BONUS, CURRENT_STAGE, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, STORY, getWeaponTriangle, computeOneSideStats, calculateCombatForecast, setStage, bondPairKey */
 
 const TILE_SIZE = 64;
 const SCREEN_WIDTH = 768;
@@ -13,6 +13,8 @@ let MAP_COLS, MAP_ROWS, MAP_WIDTH, MAP_HEIGHT;
 // Static data is loaded from data/*.json at startup (see loadGameData in game.js)
 // maps.json: terrain, stages / weapons.json: weapons / characters.json: spritesheets, units / story.json: chapters (pre/post dialogue)
 let TERRAIN, STAGES, CURRENT_STAGE, STAGE_MAP, GATE_POS, WEAPONS, CHARACTER_SPRITESHEETS, INITIAL_UNITS, STORY;
+// 難易度ハードで全敵に足す能力値（maps.json の hardBonus。ADR-0025）
+let HARD_BONUS;
 
 /** Switches the map-related globals to STAGES[index] */
 function setStage(index) {
