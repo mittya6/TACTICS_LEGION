@@ -74,6 +74,7 @@
       "mov": 5,
       "weapon": "rapier",
       "potions": 2,
+      "growths": { "maxHp": 0.85, "str": 0.55, "skl": 0.65, "spd": 0.6, "def": 0.45, "res": 0.3 },
       "traits": [
         { "id": "adversity", "name": "逆境に強い", "desc": "HP半分以下で命中・回避+10", "hit": 10, "avo": 10 },
         { "id": "protector", "name": "人を放っておけない", "desc": "味方隣接時 自分回避-5 味方回避+10", "selfAvo": -5, "allyAvo": 10 }
@@ -102,6 +103,7 @@
       "mov": 6,
       "weapon": "iron_lance",
       "potions": 2,
+      "growths": { "maxHp": 0.9, "str": 0.6, "skl": 0.45, "spd": 0.45, "def": 0.6, "res": 0.2 },
       "traits": [
         { "id": "festival", "name": "お祭り男", "desc": "倒した次のターン 攻撃+2 命中+10", "atk": 2, "hit": 10 },
         { "id": "straight", "name": "一直線", "desc": "移動せず攻撃すると命中-10", "hit": -10 }
@@ -130,6 +132,7 @@
       "mov": 6,
       "weapon": "slim_lance",
       "potions": 2,
+      "growths": { "maxHp": 0.65, "str": 0.45, "skl": 0.65, "spd": 0.75, "def": 0.3, "res": 0.6 },
       "traits": [
         { "id": "high_eye", "name": "高所の目", "desc": "森・山の上から攻撃で命中+10", "hit": 10, "terrains": [1, 2] },
         { "id": "bow_fear", "name": "弓が怖い", "desc": "弓兵が2マス以内で回避-10", "avo": -10, "range": 2 }
@@ -158,6 +161,7 @@
       "mov": 5,
       "weapon": "fire",
       "potions": 2,
+      "growths": { "maxHp": 0.6, "str": 0.7, "skl": 0.55, "spd": 0.55, "def": 0.25, "res": 0.65 },
       "traits": [
         { "id": "moodmaker", "name": "ムードメーカー", "desc": "周囲2マスの味方の命中+5", "hit": 5, "range": 2 },
         { "id": "coward", "name": "臆病", "desc": "敵と隣接していると命中-15", "hit": -15 }

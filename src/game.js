@@ -34,6 +34,20 @@ const TERRAIN_VARIANTS = {
 const WATER_FRAME_MS = 700;     // 川アニメーションのフレーム切り替え間隔
 // 読み込みに失敗したタイル画像のキー。テクスチャはゲーム全体で共有され、シーン再起動をまたぐのでモジュール変数で持つ
 const failedTerrainImages = new Set();
+const LEVEL_UP_STATS = ['maxHp', 'str', 'skl', 'spd', 'def', 'res'];
+
+/**
+ * 敵テンプレートに能力値の上乗せを足す（data/maps.json の enemyBonus・bonus。改善案1）。
+ * maxHp を上げたら hp も合わせる。tools/balance-sim.js の applyStatBonus と同じ計算
+ */
+function applyStatBonus(base, ...bonuses) {
+  const unit = { ...base };
+  bonuses.filter(Boolean).forEach(bonus => {
+    Object.entries(bonus).forEach(([key, value]) => { unit[key] += value; });
+  });
+  unit.hp = unit.maxHp;
+  return unit;
+}
 
 class SRPGScene extends Phaser.Scene {
   constructor() {
@@ -463,76 +477,108 @@ class SRPGScene extends Phaser.Scene {
     const seq = {};
     const enemies = CURRENT_STAGE.enemies.map(e => {
       seq[e.template] = (seq[e.template] || 0) + 1;
-      const base = find(e.template);
       const id = total[e.template] > 1 ? `${e.template}_${seq[e.template]}` : e.template;
-      return { ...base, id, x: e.x, y: e.y, lv: e.lv ?? base.lv, portrait: e.template };
+      return this.buildEnemy(e, id);
     });
     return [...players, ...enemies];
   }
 
+  /** 敵1体分のデータ。章全体の上乗せ（enemyBonus）とその1体の上乗せ（bonus）を足す（改善案1） */
+  buildEnemy(entry, id) {
+    const base = INITIAL_UNITS.find(u => u.id === entry.template);
+    const unit = applyStatBonus(base, CURRENT_STAGE.enemyBonus, entry.bonus);
+    return { ...unit, id, x: entry.x, y: entry.y, lv: entry.lv ?? base.lv, portrait: entry.template };
+  }
+
   spawnInitialUnits() {
-    this.buildStageUnits().forEach(data => {
-      const unit = JSON.parse(JSON.stringify(data));
-      unit.acted = false;
-      unit.alive = true;
-      unit.movedThisAction = false; // 「一直線」の判定用（移動アニメーション開始時に記録）
-      unit.festivalTurn = 0;        // 「お祭り男」が発動するターン（撃破時に現在ターン+1）
+    this.buildStageUnits().forEach(data => this.spawnUnit(data));
+  }
 
-      const container = this.add.container(
-        unit.x * TILE_SIZE + TILE_SIZE / 2,
-        unit.y * TILE_SIZE + TILE_SIZE / 2
-      );
-
-      // Faction ring under unit
-      const ringColor = unit.faction === 'player' ? 0x3b82f6 : 0xef4444;
-      const ring = this.add.ellipse(0, 20, 44, 14, ringColor, 0.45);
-      ring.setStrokeStyle(2, unit.faction === 'player' ? 0x93c5fd : 0xfca5a5, 0.9);
-
-      // Ground shadow (container の子なので移動・カメラ追従にそのまま追随する)
-      const shadow = this.add.ellipse(0, 17, 36, 10, 0x000000, 0.4);
-
-      // Animated Character Sprite from 64x64 spritesheet (等倍。足元はフレーム下端の約3px上)
-      const sprite = this.add.sprite(0, SPRITE_OFFSET_Y, unit.spriteKey, 7);
-      sprite.play(`${unit.spriteKey}_idle`);
-
-      // Boss / Lord badge
-      let badge = null;
-      if (unit.isLord || unit.isBoss) {
-        badge = this.add.text(-26, -28, unit.isLord ? '👑' : '💀', {
-          fontSize: '14px'
-        });
-      }
-
-      // HP Bar Background
-      const hpBg = this.add.rectangle(0, 26, 48, 7, 0x0f172a, 0.9);
-      hpBg.setStrokeStyle(1, 0x475569, 1);
-
-      // HP Bar Fill
-      const hpColor = unit.faction === 'player' ? 0x22c55e : 0xf43f5e;
-      const hpFill = this.add.rectangle(-23, 26, 46, 5, hpColor, 1).setOrigin(0, 0.5);
-
-      // HP Text
-      const hpText = this.add.text(24, 16, `${unit.hp}`, {
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#000000',
-        strokeThickness: 3
-      }).setOrigin(1, 0.5);
-
-      container.add([ring, shadow, sprite, hpBg, hpFill, hpText]);
-      if (badge) container.add(badge);
-
-      unit.container = container;
-      unit.sprite = sprite;
-      unit.ring = ring;
-      unit.hpFill = hpFill;
-      unit.hpText = hpText;
-      unit.shownHp = unit.hp; // バー・数字に表示中の HP（unit.hp へ滑らかに追従する。ロジックは unit.hp を使う）
-
-      this.unitLayer.add(container);
-      this.units.push(unit);
+  /**
+   * 増援（data/maps.json の reinforcements。改善案3）。指定ターンの自軍フェイズ開始時に現れ、次の敵フェイズから動く。
+   * 出現マスがふさがっていたら、そのターンは見送って次のターンに出す
+   */
+  spawnReinforcements() {
+    const due = (CURRENT_STAGE.reinforcements || [])
+      .map((entry, i) => ({ entry, id: `${entry.template}_r${i + 1}` }))
+      .filter(({ entry, id }) => entry.turn <= this.turn && !this.units.some(u => u.id === id));
+    const arrived = due.filter(({ entry, id }) => {
+      if (this.getUnitAt(entry.x, entry.y)) return false;
+      this.spawnUnit(this.buildEnemy(entry, id));
+      return true;
     });
+    if (arrived.length === 0) return;
+    window.sfx.phaseChange(false);
+    this.showFloatingTip(`敵の増援が現れた！（${arrived.length}体）`, 2200);
+    arrived.forEach(({ id }) => {
+      const unit = this.units.find(u => u.id === id);
+      unit.container.setAlpha(0);
+      this.tweens.add({ targets: unit.container, alpha: 1, duration: 500 });
+    });
+    this.refreshDangerZone();
+  }
+
+  spawnUnit(data) {
+    const unit = JSON.parse(JSON.stringify(data));
+    unit.acted = false;
+    unit.alive = true;
+    unit.movedThisAction = false; // 「一直線」の判定用（移動アニメーション開始時に記録）
+    unit.festivalTurn = 0;        // 「お祭り男」が発動するターン（撃破時に現在ターン+1）
+
+    const container = this.add.container(
+      unit.x * TILE_SIZE + TILE_SIZE / 2,
+      unit.y * TILE_SIZE + TILE_SIZE / 2
+    );
+
+    // Faction ring under unit
+    const ringColor = unit.faction === 'player' ? 0x3b82f6 : 0xef4444;
+    const ring = this.add.ellipse(0, 20, 44, 14, ringColor, 0.45);
+    ring.setStrokeStyle(2, unit.faction === 'player' ? 0x93c5fd : 0xfca5a5, 0.9);
+
+    // Ground shadow (container の子なので移動・カメラ追従にそのまま追随する)
+    const shadow = this.add.ellipse(0, 17, 36, 10, 0x000000, 0.4);
+
+    // Animated Character Sprite from 64x64 spritesheet (等倍。足元はフレーム下端の約3px上)
+    const sprite = this.add.sprite(0, SPRITE_OFFSET_Y, unit.spriteKey, 7);
+    sprite.play(`${unit.spriteKey}_idle`);
+
+    // Boss / Lord badge
+    let badge = null;
+    if (unit.isLord || unit.isBoss) {
+      badge = this.add.text(-26, -28, unit.isLord ? '👑' : '💀', {
+        fontSize: '14px'
+      });
+    }
+
+    // HP Bar Background
+    const hpBg = this.add.rectangle(0, 26, 48, 7, 0x0f172a, 0.9);
+    hpBg.setStrokeStyle(1, 0x475569, 1);
+
+    // HP Bar Fill
+    const hpColor = unit.faction === 'player' ? 0x22c55e : 0xf43f5e;
+    const hpFill = this.add.rectangle(-23, 26, 46, 5, hpColor, 1).setOrigin(0, 0.5);
+
+    // HP Text
+    const hpText = this.add.text(24, 16, `${unit.hp}`, {
+      fontSize: '10px',
+      fontStyle: 'bold',
+      color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 3
+    }).setOrigin(1, 0.5);
+
+    container.add([ring, shadow, sprite, hpBg, hpFill, hpText]);
+    if (badge) container.add(badge);
+
+    unit.container = container;
+    unit.sprite = sprite;
+    unit.ring = ring;
+    unit.hpFill = hpFill;
+    unit.hpText = hpText;
+    unit.shownHp = unit.hp; // バー・数字に表示中の HP（unit.hp へ滑らかに追従する。ロジックは unit.hp を使う）
+
+    this.unitLayer.add(container);
+    this.units.push(unit);
   }
 
   /** HP の「見た目」（バー・数字・情報ウィンドウ）を unit.hp へ滑らかに寄せる。unit.hp 自体は即時に更新済み */
@@ -2980,28 +3026,16 @@ class SRPGScene extends Phaser.Scene {
   showLevelUpBanner(unit, onComplete) {
     window.sfx.levelUp();
 
-    // Roll Fire Emblem growth rates
-    const gains = {
-      maxHp: Math.random() < 0.85 ? 1 : 0,
-      str: Math.random() < 0.65 ? 1 : 0,
-      skl: Math.random() < 0.60 ? 1 : 0,
-      spd: Math.random() < 0.60 ? 1 : 0,
-      def: Math.random() < 0.45 ? 1 : 0,
-      res: Math.random() < 0.40 ? 1 : 0
-    };
+    // 成長率はキャラごと（data/characters.json の growths。改善案6）
+    const gains = Object.fromEntries(LEVEL_UP_STATS.map(k => [k, Math.random() < unit.growths[k] ? 1 : 0]));
     // Ensure at least 2 stats go up
     if (Object.values(gains).reduce((a, b) => a + b, 0) < 2) {
       gains.maxHp = 1;
       gains.str = 1;
     }
 
-    unit.maxHp += gains.maxHp;
+    LEVEL_UP_STATS.forEach(k => { unit[k] += gains[k]; });
     unit.hp += gains.maxHp;
-    unit.str += gains.str;
-    unit.skl += gains.skl;
-    unit.spd += gains.spd;
-    unit.def += gains.def;
-    unit.res += gains.res;
     this.updateUnitVisual(unit);
     this.updateInfoPanel(unit.x, unit.y);
 
@@ -3098,6 +3132,7 @@ class SRPGScene extends Phaser.Scene {
     this.showPhaseBanner('PLAYER PHASE', `TURN ${this.turn}`, 0x1d4ed8, () => {
       this.applyStartOfPhaseHealing('player', () => {
         this.state = 'IDLE';
+        this.spawnReinforcements();
         this.refreshDangerZone();
       });
     });

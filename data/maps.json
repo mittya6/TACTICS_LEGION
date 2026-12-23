@@ -147,7 +147,12 @@
         {"template": "brigand_2", "x": 15, "y": 1},
         {"template": "brigand_1", "x": 14, "y": 3},
         {"template": "brigand_1", "x": 16, "y": 3},
-        {"template": "brigand_1", "x": 12, "y": 5}
+        {"template": "brigand_1", "x": 12, "y": 5},
+        {"template": "brigand_1", "x": 9, "y": 8}
+      ],
+      "reinforcements": [
+        {"turn": 3, "template": "brigand_1", "x": 19, "y": 7},
+        {"turn": 3, "template": "brigand_1", "x": 19, "y": 10}
       ],
       "objective": {"type": "boss", "bossId": "brigand_2", "text": "山賊頭目を討ち、村を守れ！"},
       "plans": [
@@ -197,11 +202,17 @@
         {"id": "lina", "x": 0, "y": 13}
       ],
       "enemies": [
-        {"template": "mercenary_1", "x": 13, "y": 6},
-        {"template": "mercenary_1", "x": 13, "y": 10},
+        {"template": "mercenary_1", "x": 13, "y": 6, "bonus": {"str": 2}},
+        {"template": "mercenary_1", "x": 13, "y": 10, "bonus": {"str": 2}},
         {"template": "archer_1", "x": 15, "y": 4},
         {"template": "archer_1", "x": 15, "y": 9},
-        {"template": "knight_1", "x": 13, "y": 8}
+        {"template": "knight_1", "x": 13, "y": 8},
+        {"template": "knight_1", "x": 12, "y": 11}
+      ],
+      "enemyBonus": {"maxHp": 3, "str": 2, "skl": 1, "spd": 1, "def": 1},
+      "reinforcements": [
+        {"turn": 3, "template": "mercenary_1", "x": 21, "y": 4, "bonus": {"str": 2}},
+        {"turn": 3, "template": "archer_1", "x": 21, "y": 12}
       ],
       "objective": {"type": "rout", "text": "街道の帝国軍を全滅させよ！"},
       "plans": [
@@ -249,12 +260,19 @@
         {"id": "lina", "x": 3, "y": 17}
       ],
       "enemies": [
-        {"template": "boss_guld", "x": 11, "y": 1},
+        {"template": "boss_guld", "x": 11, "y": 1, "bonus": {"str": -1}},
         {"template": "knight_1", "x": 12, "y": 3},
         {"template": "archer_1", "x": 10, "y": 2},
         {"template": "archer_1", "x": 13, "y": 2},
-        {"template": "mercenary_1", "x": 12, "y": 5},
-        {"template": "mercenary_1", "x": 9, "y": 5}
+        {"template": "mercenary_1", "x": 12, "y": 5, "bonus": {"str": 2}},
+        {"template": "mercenary_1", "x": 9, "y": 5, "bonus": {"str": 2}},
+        {"template": "mercenary_1", "x": 6, "y": 10, "bonus": {"str": 2}}
+      ],
+      "enemyBonus": {"maxHp": 4, "str": 3, "skl": 2, "spd": 2, "def": 1},
+      "reinforcements": [
+        {"turn": 3, "template": "mercenary_1", "x": 23, "y": 9, "bonus": {"str": 2}},
+        {"turn": 4, "template": "archer_1", "x": 23, "y": 12},
+        {"turn": 4, "template": "mercenary_1", "x": 0, "y": 9, "bonus": {"str": 2}}
       ],
       "objective": {"type": "boss", "bossId": "boss_guld", "text": "ガルド将軍を討て！（城門の制圧でも勝利）"},
       "plans": [
