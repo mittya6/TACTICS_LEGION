@@ -104,6 +104,7 @@ class SRPGScene extends Phaser.Scene {
     this.bondTalk = null; // 支援会話の進行状態
     this.inCombat = false; // 戦闘演出中（「戦闘演出を省く」の倍率を掛ける区間。改善案9）
     this.planPreview = []; // 作戦会議で開始位置を仮表示している枠（改善案5）
+    this.applyTimeScale(); // tween・時計の倍率はシーン再起動をまたいで残るので、章の開始で等速に戻す
     if (!CAMPAIGN.bonds) CAMPAIGN.bonds = {};
     this.reachRects = []; // 移動範囲(青)のタイル。update で波打たせる
     this.infoUnit = null; // 情報ウィンドウに表示中のユニット
@@ -3567,6 +3568,7 @@ class SRPGScene extends Phaser.Scene {
   triggerVictory(reasonText) {
     this.state = 'GAME_OVER';
     this.inCombat = false;
+    this.phase = 'player'; // 敵フェイズ中の勝利（反撃で撃破）でも、結果画面は等速で出す
     this.applyTimeScale();
     // 生存・戦死を問わず味方全員の成長値を次章へ保存する
     this.units.filter(u => u.faction === 'player').forEach(u => {
