@@ -76,7 +76,7 @@ stateDiagram-v2
     [*] --> ANIMATING : ゲーム開始バナー
     ANIMATING --> IDLE : PLAYER PHASE 開始
     IDLE --> UNIT_SELECTED : 未行動の味方をクリック
-    UNIT_SELECTED --> IDLE : 右クリック / ESC / 範囲外クリック
+    UNIT_SELECTED --> IDLE : 右クリック / ESC / 範囲外を続けて2回決定（1回目は案内のみ。ADR-0028）
     UNIT_SELECTED --> ANIMATING : 移動可能マスをクリック（移動演出）
     UNIT_SELECTED --> ANIMATING : 攻撃可能な敵を直接クリック（最適マスへ移動）
     ANIMATING --> ACTION_MENU : 移動完了

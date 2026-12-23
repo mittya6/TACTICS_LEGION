@@ -913,7 +913,7 @@ class SRPGScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: PHASE_COLORS.player
     });
-    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD/矢印キー: カメラ移動　ホイール/ピンチ: ズーム', {
+    const cameraHelp = this.add.text(8, SCREEN_HEIGHT - 20, 'ドラッグ/WASD: カメラ移動　矢印キー: カーソル　ホイール/ピンチ: ズーム', {
       fontSize: '12px',
       color: UI.cream,
       backgroundColor: '#2e1d0ecc',
@@ -1691,6 +1691,7 @@ class SRPGScene extends Phaser.Scene {
   }
 
   showUnitRanges(unit) {
+    this.outOfRangeWarned = false; // 選び直したら、範囲外の決定はまた1回目の案内から（ADR-0028）
     this.clearHighlights();
     this.reachableMap = this.getReachableTiles(unit);
     this.attackableSet = this.getAttackableTilesFromReachable(unit, this.reachableMap);
@@ -2230,8 +2231,23 @@ class SRPGScene extends Phaser.Scene {
         this.openActionMenu(unit);
       });
     } else {
-      this.handleCancel();
+      this.rejectOutOfRange(clickedUnit);
     }
+  }
+
+  /**
+   * 移動・攻撃の範囲外を決定したとき（ADR-0028）。1回目は選択を保ったまま理由を出し、
+   * 続けてもう一度範囲外を決定したら選択を解除する（右クリック・ESC が使えないタッチ操作の解除手段）
+   */
+  rejectOutOfRange(clickedUnit) {
+    if (this.outOfRangeWarned) {
+      this.handleCancel();
+      return;
+    }
+    this.outOfRangeWarned = true;
+    window.sfx.cancel();
+    const reason = clickedUnit && clickedUnit.faction === 'enemy' ? 'その敵には届きません' : 'そこへは移動できません';
+    this.showFloatingTip(`${reason}（もう一度押すと選択解除）`, 1800);
   }
 
   /** SELECT_TARGET state: open the forecast for a valid enemy, otherwise back to the action menu */
@@ -2450,9 +2466,10 @@ class SRPGScene extends Phaser.Scene {
     });
 
     // Position menu near unit, keeping inside map bounds
-    const menuW = 160;
     const btnH = 36;
     const pad = 14;
+    const labelStyle = { fontFamily: UI.serif, fontSize: '15px', fontStyle: 'bold', color: UI.cream };
+    const menuW = this.actionMenuWidth(buttons, labelStyle, pad);
     const menuH = buttons.length * (btnH + 6) + pad * 2 - 6;
 
     // modalLayer は画面固定なので、ユニットの画面上の位置に変換する
@@ -2481,12 +2498,7 @@ class SRPGScene extends Phaser.Scene {
       btnBg.setInteractive({ useHandCursor: true });
       btnBg.setScrollFactor(0);
 
-      const txt = this.add.text(mx + menuW / 2, by + btnH / 2, `${i + 1}. ${b.label}`, {
-        fontFamily: UI.serif,
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: UI.cream
-      }).setOrigin(0.5);
+      const txt = this.add.text(mx + menuW / 2, by + btnH / 2, `${i + 1}. ${b.label}`, labelStyle).setOrigin(0.5);
 
       btnBg.on('pointerover', () => btnBg.setAlpha(0.85));
       btnBg.on('pointerout', () => btnBg.setAlpha(1));
@@ -2498,6 +2510,14 @@ class SRPGScene extends Phaser.Scene {
 
       this.modalLayer.add([btnBg, txt]);
     });
+  }
+
+  /** 行動メニューの幅。一番長い項目（「持替：アーマーキラー」など）がボタンに収まるよう、既定の160pxから広げる */
+  actionMenuWidth(buttons, labelStyle, pad) {
+    const probe = this.add.text(0, 0, '', labelStyle);
+    const widest = Math.max(...buttons.map((b, i) => probe.setText(`${i + 1}. ${b.label}`).width));
+    probe.destroy();
+    return Math.max(160, Math.ceil(widest) + pad * 2 + 20);
   }
 
   usePotion(unit) {
@@ -3851,7 +3871,8 @@ async function loadGameData() {
 
 // コードに直書きしている新しい UI 文言（フォントの先読み用）
 const UI_GLYPH_SAMPLE = '続きからはじめからノーマルハード地図を見てから決める作戦会議に戻る枠の数字は作戦ごとの開始位置です'
-  + '訪問済焼失回復持替増援が現れた目標ターン以内達成未達成難易度ゲーム速度通常速い横向きにすると大きく表示されます';
+  + '訪問済焼失回復持替増援が現れた目標ターン以内達成未達成難易度ゲーム速度通常速い横向きにすると大きく表示されます'
+  + 'そこへは移動できませんその敵には届きませんもう一度押すと選択解除カーソル会話をスキップ';
 
 /** データ JSON に出てくる文字（重複なし）。フォントの unicode-range 分割を先読みするための見本テキスト */
 function collectGlyphSample() {

@@ -240,6 +240,9 @@ class StoryScene extends Phaser.Scene {
     this.input.on('pointerdown', () => this.advance());
     this.input.keyboard.on('keydown-ENTER', () => this.advance());
     this.input.keyboard.on('keydown-SPACE', () => this.advance());
+    // 会話のスキップ（ADR-0028）: ESC か右上のボタンで、章カード・会話を飛ばして次へ進む
+    this.input.keyboard.on('keydown-ESC', () => this.skip());
+    this.buildSkipButton();
 
     if (this.mode === 'card') {
       this.showCard();
@@ -356,6 +359,36 @@ class StoryScene extends Phaser.Scene {
     }
   }
 
+  /** 右上の「会話をスキップ」ボタン（タッチでも押せるように）。押下は背景の「進む」に流さない */
+  buildSkipButton() {
+    const w = 168;
+    const h = 30;
+    const x = SCREEN_WIDTH - w - 12;
+    const y = 12;
+    const bg = this.add.rectangle(x, y, w, h, UI.leather, 0.9).setOrigin(0, 0).setStrokeStyle(2, UI.gold);
+    bg.setDepth(10).setInteractive({ useHandCursor: true });
+    this.add.text(x + w / 2, y + h / 2, '会話をスキップ ▶▶ (ESC)', {
+      fontFamily: UI.serif,
+      fontSize: '13px',
+      fontStyle: 'bold',
+      color: UI.gilt
+    }).setOrigin(0.5).setDepth(11);
+    bg.on('pointerover', () => bg.setAlpha(0.8));
+    bg.on('pointerout', () => bg.setAlpha(1));
+    bg.on('pointerdown', (pointer, lx, ly, event) => {
+      event.stopPropagation();
+      this.skip();
+    });
+  }
+
+  /** 章カード・会話を飛ばして finish へ。クリア画面では何もしない */
+  skip() {
+    if (this.mode !== 'card' && this.mode !== 'talk') return;
+    window.sfx.cancel();
+    this.mode = 'skipped'; // 連打で finish が二重に走らないようにする
+    this.finish();
+  }
+
   finish() {
     if (this.part === 'pre') {
       this.scene.start('SRPGScene', { stageIndex: this.stageIndex });
@@ -394,8 +427,9 @@ const CONFIG_SLIDERS = [
   { key: 'bgm', label: 'BGM' },
   { key: 'se', label: 'SE' }
 ];
-const SLIDER_TRACK_W = 240;
+const SLIDER_TRACK_W = 220; // 100% のつまみ（半径10）が右端の「100%」表示に重ならない長さ
 const SLIDER_TRACK_H = 12;
+const CONFIG_ROW_GAP = 50;
 
 /** 音量コンフィグのモーダル。呼び出し元シーンは pause されており、閉じると resume する（ADR-0007） */
 class ConfigScene extends Phaser.Scene {
@@ -421,12 +455,13 @@ class ConfigScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     this.dragging = null;
-    this.sliders = CONFIG_SLIDERS.map((def, i) => this.buildSlider(def, cy - 70 + i * 56));
+    // 音量3行とゲーム速度を同じ間隔（CONFIG_ROW_GAP）で並べる
+    this.sliders = CONFIG_SLIDERS.map((def, i) => this.buildSlider(def, cy - 80 + i * CONFIG_ROW_GAP));
 
     this.input.on('pointermove', pointer => this.dragTo(pointer));
     this.input.on('pointerup', () => this.endDrag());
     this.input.keyboard.on('keydown-ESC', () => this.close());
-    this.buildSpeedToggle(cy + 74);
+    this.buildSpeedToggle(cy - 80 + CONFIG_SLIDERS.length * CONFIG_ROW_GAP);
     this.buildCloseButton(cx, cy + 124);
   }
 
@@ -468,7 +503,7 @@ class ConfigScene extends Phaser.Scene {
       .setOrigin(0, 0.5).setStrokeStyle(1, UI.leather);
     const fill = this.add.rectangle(trackX, y, 0, SLIDER_TRACK_H, UI.gold, 1).setOrigin(0, 0.5);
     const knob = this.add.circle(trackX, y, 10, 0xf6ecd0, 1).setStrokeStyle(2, UI.leather);
-    const pct = this.add.text(SCREEN_WIDTH / 2 + 200, y, '', { fontSize: '18px', color: UI.ink }).setOrigin(1, 0.5);
+    const pct = this.add.text(SCREEN_WIDTH / 2 + 205, y, '', { fontSize: '18px', color: UI.ink }).setOrigin(1, 0.5);
     const slider = { key: def.key, trackX, fill, knob, pct };
     // 行全体（ラベル〜トラック周辺）を押下の判定範囲にする
     this.add.rectangle(trackX + SLIDER_TRACK_W / 2, y, SLIDER_TRACK_W + 30, 36, 0xffffff, 0.001)
